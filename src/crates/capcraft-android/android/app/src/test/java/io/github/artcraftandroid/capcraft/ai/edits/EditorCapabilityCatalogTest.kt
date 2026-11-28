@@ -1,0 +1,87 @@
+package io.github.artcraftandroid.capcraft.ai.edits
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EditorCapabilityCatalogTest {
+    private val text = AiEditPlanner.ClipInfo("c1", "Title", "TARGET ACQUIRED", "text", "t1", 5.0, 3.0, 0.0, 0.4)
+    private val context = EditorActionRegistry.Context(
+        clips = listOf(text),
+        tracks = listOf(AiEditPlanner.TrackInfo("t1", "main", 0)),
+        selectedId = "c1",
+        playheadSeconds = 6.0,
+        clipJson = mapOf("c1" to JSONObject().put("videoEffects", JSONArray().put(JSONObject().put("id", "capcraft.glitch")))),
+    )
+
+    @Test
+    fun catalogCoversAllRegistryActions() {
+        val actions = EditorCapabilityCatalog.actions
+        assertEquals(actions.size, actions.toSet().size)
+        assertTrue(actions.containsAll(listOf(
+            "set_clip_key", "set_effect_key", "set_speed_ramp", "add_flash", "add_video_effect",
+            "remove_video_effect", "reorder_video_effect", "set_effect_param", "set_mask",
+            "add_media", "merge_clips", "detach_audio", "set_text_style", "native_command",
+        )))
+        assertTrue(EditorCapabilityCatalog.find("setclipkey")?.name == "set_clip_key")
+        assertFalse(EditorCapabilityCatalog.nativeOps.contains("matchClip"))
+    }
+
+    @Test
+    fun keyframesUseNativePropertiesAndEasing() {
+        val key = EditorActionRegistry.execute("set_clip_key", JSONObject()
+            .put("clip_id", "c1").put("property", "opacity").put("at_seconds", 6.0)
+            .put("value", 0.5).put("ease", "inout"), context)
+        assertTrue(key.error, key.ok)
+        assertEquals("setClipKey", key.commands[0].getString("op"))
+        assertEquals("opacity", key.commands[0].getString("property"))
+        assertEquals(0.3333333333333333, key.commands[0].getDouble("at"), 0.001)
+        assertEquals(4, key.commands[0].getJSONArray("ease").length())
+
+        val effectKey = EditorActionRegistry.execute("set_effect_key", JSONObject()
+            .put("clip_id", "c1").put("effect_id", "capcraft.glitch").put("key", "amount")
+            .put("at_seconds", 5.5).put("value", 0.7).put("ease", JSONArray(listOf(0.0, 0.0, 1.0, 1.0))), context)
+        assertTrue(effectKey.error, effectKey.ok)
+        assertEquals("setEffectKey", effectKey.commands[0].getString("op"))
+        assertEquals(0, effectKey.commands[0].getInt("entry"))
+
+        val outside = EditorActionRegistry.execute("set_clip_key", JSONObject()
+            .put("clip_id", "c1").put("property", "x").put("at_seconds", 100.0).put("value", 0.0), context)
+        assertFalse(outside.ok)
+    }
+
+    @Test
+    fun effectsOverlaysAndBatchUseNativeCommands() {
+        assertTrue(EditorActionRegistry.execute("add_video_effect", JSONObject().put("clip_id", "c1").put("effect_id", "capcraft.glitch"), context).ok)
+        assertTrue(EditorActionRegistry.execute("add_flash", JSONObject().put("color", "#ff0000").put("at_seconds", 5.2), context).ok)
+        val batch = JSONArray()
+            .put(JSONObject().put("action", "add_flash").put("arguments", JSONObject().put("color", "#ff0000")))
+            .put(JSONObject().put("action", "set_clip_key").put("arguments", JSONObject()
+                .put("clip_id", "c1").put("property", "scale").put("at_seconds", 5.5).put("value", 1.5)))
+        val result = EditorActionRegistry.executeBatch(batch, context)
+        assertTrue(result.error, result.ok)
+        assertEquals(2, result.commands.size)
+        assertEquals("addShapeClip", result.commands[0].getString("op"))
+        assertEquals("setClipKey", result.commands[1].getString("op"))
+
+        val raw = EditorActionRegistry.execute("write_raw_project", JSONObject(), context)
+        assertFalse(raw.ok)
+        val native = EditorActionRegistry.execute("native_command", JSONObject()
+            .put("op", "removeMedia").put("args", JSONObject().put("mediaId", "m1")), context)
+        assertTrue(native.ok)
+        assertEquals("removeMedia", native.commands[0].getString("op"))
+
+        val chained = EditorActionRegistry.execute("batch", JSONObject().put("calls", batch), context)
+        assertTrue(chained.error, chained.ok)
+        assertEquals(2, chained.commands.size)
+
+        val overlay = EditorActionRegistry.execute("add_image_overlay", JSONObject()
+            .put("media_id", "m2").put("at_seconds", 5.0), context)
+        assertTrue(overlay.error, overlay.ok)
+        assertEquals("addClipAtFirstFree", overlay.commands[0].getString("op"))
+    }
+}

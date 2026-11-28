@@ -28,17 +28,69 @@ object EditorActionRegistry {
         val selectedId: String? = null,
         val selectedIds: List<String> = emptyList(),
         val playheadSeconds: Double = 0.0,
+        val clipJson: Map<String, JSONObject> = emptyMap(),
+        val timelineExtra: JSONObject = JSONObject(),
+        val timelineId: String? = null,
     )
 
-    val actions: List<String> = listOf(
-        "inspect_timeline", "select_clip", "add_text", "add_shape",
-        "move_clips", "set_clip_transform", "trim_clip", "split_clips", "remove_clips",
-        "add_track", "move_track", "remove_track", "set_track_flag",
-        "set_volume", "set_fade",
-    )
+    val actions: List<String> = EditorCapabilityCatalog.actions
 
     fun execute(action: String, args: JSONObject, context: Context): Result = try {
         when (action) {
+            "list_capabilities" -> Result(true, feedback = EditorCapabilityCatalog.catalogueJson().toString())
+            "describe_capability" -> {
+                val name = args.optionalString("name") ?: throw IllegalArgumentException("name is required")
+                val found = EditorCapabilityCatalog.find(name)
+                    ?: throw IllegalArgumentException("Unknown capability: $name")
+                Result(true, feedback = found.schema().toString())
+            }
+            "explain" -> Result(true, feedback = args.optionalString("message") ?: "")
+            "batch" -> executeBatch(args.optJSONArray("calls") ?: throw IllegalArgumentException("calls is required"), context)
+            "native_command" -> nativeCommand(args)
+            action if action in EditorCapabilityCatalog.nativeOps -> nativeCommand(
+                JSONObject().put("op", action).put("args", args)
+            )
+            "set_clip_key" -> keyCommand("setClipKey", args, context, withAt = true, withValue = true, withEase = true)
+            "clear_clip_key" -> keyCommand("clearClipKey", args, context, withAt = true)
+            "clear_clip_keys" -> keyCommand("clearClipKeys", args, context)
+            "set_effect_key" -> effectKeyCommand("setEffectKey", args, context, withAt = true, withValue = true, withEase = true)
+            "clear_effect_key" -> effectKeyCommand("clearEffectKey", args, context, withAt = true)
+            "clear_effect_keys" -> effectKeyCommand("clearEffectKeys", args, context)
+            "set_speed_ramp" -> setSpeedRamp(args, context)
+            "set_video_effects" -> patchArray("videoEffects", args, context, "video effects", "effects")
+            "set_audio_filters" -> patchArray("filters", args, context, "audio filters", "filters")
+            "add_video_effect" -> addFilter(args, context, "videoEffects")
+            "add_audio_filter" -> addFilter(args, context, "filters")
+            "remove_video_effect" -> removeFilter(args, context, "videoEffects")
+            "remove_audio_filter" -> removeFilter(args, context, "filters")
+            "reorder_video_effect" -> reorderFilter(args, context)
+            "set_effect_param" -> setEffectParam(args, context)
+            "add_effect_layer" -> addEffectLayer(args)
+            "set_transition" -> setTransition(args, context)
+            "set_blend_mode" -> patchText("blend", args, context)
+            "set_opacity" -> patchNumber("opacity", args, context, 0.0..1.0)
+            "set_mask" -> setMask(args, context)
+            "clear_mask" -> Result(true, listOf(cmd("updateClip").put("clipId", resolve(args.optionalString("clip_id") ?: "selected", context).id).put("patch", JSONObject().put("mask", JSONObject.NULL))), "Clears the mask.")
+            "add_clip" -> addClip(args)
+            "add_media" -> addMedia(args)
+            "add_image_overlay", "add_video_overlay" -> addClip(args)
+            "add_flash" -> addFlash(args)
+            "set_clip_speed" -> setSpeed(args, context)
+            "frame_clip" -> frameClip(args, context)
+            "merge_clips" -> mergeClips(args, context)
+            "add_track" -> Result(true, listOf(cmd("addTrack").put("bottom", args.optBoolean("bottom", false))), "Adds a new track.")
+            "detach_audio" -> idCommand("detachAudio", args, context, "Detaches audio.")
+            "reattach_audio" -> idCommand("reattachAudio", args, context, "Reattaches audio.")
+            "set_beats" -> setBeats(args, context)
+            "set_timeline_background" -> setTimelineBackground(args)
+            "set_timeline_linkage" -> setTimelineLinkage(args)
+            "set_canvas" -> setCanvas(args)
+            "set_text_style" -> setTextStyle(args, context)
+            "style_text_range" -> styleTextRange(args, context)
+            "clear_text_styles" -> clearTextStyles(args, context)
+            "set_clip_cutout" -> setCutout(args, context)
+            "set_clip_stabilize" -> setStabilize(args, context)
+            "add_cutout_stroke" -> addCutoutStroke(args, context)
             "inspect_timeline" -> Result(true, feedback = describeTimeline(context))
             "select_clip" -> selectClip(args, context)
             "add_text" -> addText(args, context)
@@ -48,7 +100,6 @@ object EditorActionRegistry {
             "trim_clip" -> trimClip(args, context)
             "split_clips" -> splitClips(args, context)
             "remove_clips" -> removeClips(args, context)
-            "add_track" -> Result(true, listOf(cmd("addTrack")), "Adds a new track.")
             "move_track" -> moveTrack(args, context)
             "remove_track" -> removeTrack(args, context)
             "set_track_flag" -> setTrackFlag(args, context)
@@ -84,7 +135,11 @@ object EditorActionRegistry {
     fun selectionOf(action: String, args: JSONObject): String? =
         if (action == "select_clip") args.optionalString("clip_id") else null
 
-    private fun actionIsSideEffect(action: String) = action !in setOf("inspect_timeline", "select_clip")
+    private fun actionIsSideEffect(action: String) = action !in setOf(
+        "inspect_timeline", "select_clip", "list_capabilities", "describe_capability", "explain",
+    )
+
+    private const val BEATS_KEY = "capcraftBeats"
 
     private fun cmd(op: String) = JSONObject().put("op", op)
 
@@ -196,6 +251,8 @@ object EditorActionRegistry {
                 edit.offsetY?.let { command.put("offsetY", it) }
                 edit.scale?.let { command.put("scale", it) }
                 edit.rotation?.let { command.put("rotation", it) }
+                args.optionalDouble("stretch_x")?.let { command.put("stretchX", it) }
+                args.optionalDouble("stretch_y")?.let { command.put("stretchY", it) }
                 Result(true, listOf(command), edit.describe())
             }
         }
@@ -275,6 +332,384 @@ object EditorActionRegistry {
         require(seconds in 0.0..60.0) { "seconds must be between 0 and 60" }
         val patch = JSONObject().put(if (edge == "in") "fadeIn" else "fadeOut", seconds)
         return Result(true, listOf(cmd("updateClip").put("clipId", clip.id).put("patch", patch)), "Sets ${clip.id} fade-$edge to ${fmt(seconds)}s.")
+    }
+
+    // Phase 4: native op bridge and high-level converters. Everything below emits only
+    // commands from concat-project::Command; the engine stays the final validator.
+
+    private fun nativeCommand(args: JSONObject): Result {
+        val op = args.optionalString("op") ?: throw IllegalArgumentException("op is required")
+        require(op in EditorCapabilityCatalog.nativeOps) { "Native op $op is not exposed to AI" }
+        val payload = args.optJSONObject("args") ?: JSONObject()
+        val command = JSONObject().put("op", op)
+        payload.keys().forEach { command.put(it, payload.get(it)) }
+        return Result(true, listOf(command), "Runs native $op with engine validation.")
+    }
+
+    private fun keyCommand(
+        op: String,
+        args: JSONObject,
+        context: Context,
+        withAt: Boolean = false,
+        withValue: Boolean = false,
+        withEase: Boolean = false,
+    ): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val property = canonicalProperty(args.optionalString("property") ?: throw IllegalArgumentException("property is required"))
+        val command = cmd(op).put("clipId", clip.id).put("property", property)
+        if (withAt) command.put("at", fractionAt(args, context, clip))
+        if (withValue) command.put("value", args.number("value", 0.0))
+        if (withEase && args.has("ease")) command.put("ease", ease(args.opt("ease")))
+        return Result(true, listOf(command), "$op on ${clip.id} at ${property}.")
+    }
+
+    private fun effectKeyCommand(
+        op: String,
+        args: JSONObject,
+        context: Context,
+        withAt: Boolean = false,
+        withValue: Boolean = false,
+        withEase: Boolean = false,
+    ): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val chain = chain(args, context, clip, "videoEffects")
+        val entry = effectEntry(args, chain)
+        val command = cmd(op).put("clipId", clip.id).put("entry", entry)
+            .put("key", args.optionalString("key") ?: throw IllegalArgumentException("key is required"))
+        if (withAt) command.put("at", fractionAt(args, context, clip))
+        if (withValue) command.put("value", args.number("value", 0.0))
+        if (withEase && args.has("ease")) command.put("ease", ease(args.opt("ease")))
+        return Result(true, listOf(command), "$op on ${clip.id}.")
+    }
+
+    private fun canonicalProperty(name: String): String {
+        val normalised = when (name.lowercase()) {
+            "x", "offsetx" -> "offsetX"
+            "y", "offsety" -> "offsetY"
+            "scale" -> "scale"
+            "rotation", "rotate" -> "rotation"
+            "opacity" -> "opacity"
+            "volume" -> "volume"
+            "maskx" -> "maskX"
+            "masky" -> "maskY"
+            "maskwidth" -> "maskWidth"
+            "maskheight" -> "maskHeight"
+            "maskrotation" -> "maskRotation"
+            "maskroundness" -> "maskRoundness"
+            "maskfeather" -> "maskFeather"
+            "scale_x", "scalex" -> "scale"
+            "scale_y", "scaley" -> "scale"
+            else -> throw IllegalArgumentException("Unsupported key property: $name")
+        }
+        require(normalised in setOf("scale", "offsetX", "offsetY", "rotation", "opacity", "volume", "maskX", "maskY", "maskWidth", "maskHeight", "maskRotation", "maskRoundness", "maskFeather"))
+        return normalised
+    }
+
+    private fun fractionAt(args: JSONObject, context: Context, clip: AiEditPlanner.ClipInfo): Double {
+        val at = args.number("at_seconds", context.playheadSeconds)
+        val local = (at - clip.startSeconds) / clip.durationSeconds.coerceAtLeast(0.000001)
+        require(local in -0.002..1.002) { "Key time must be inside the clip" }
+        return local.coerceIn(0.0, 1.0)
+    }
+
+    private fun ease(value: Any?): Any = when (value) {
+        is org.json.JSONArray -> {
+            require(value.length() == 4) { "ease array needs four control points" }
+            val points = JSONArray()
+            for (i in 0 until 4) points.put(value.optDouble(i).also { require(it.isFinite()) { "ease values must be finite" } })
+            points
+        }
+        is String -> when (value.lowercase()) {
+            "linear" -> JSONArray(listOf(0.0, 0.0, 1.0, 1.0))
+            "in", "easein" -> JSONArray(listOf(0.42, 0.0, 1.0, 1.0))
+            "out", "easeout" -> JSONArray(listOf(0.0, 0.0, 0.58, 1.0))
+            "inout", "in_out", "easeinout" -> JSONArray(listOf(0.42, 0.0, 0.58, 1.0))
+            else -> throw IllegalArgumentException("Unknown easing: $value")
+        }
+        else -> throw IllegalArgumentException("ease must be a name or four control points")
+    }
+
+    private fun setSpeedRamp(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val points = args.optJSONArray("points") ?: throw IllegalArgumentException("points is required; send [] to clear")
+        val curve = JSONArray()
+        for (i in 0 until points.length()) {
+            val p = points.getJSONObject(i)
+            val at = p.number("at", 0.0); val speed = p.number("speed", 1.0)
+            require(at in 0.0..1.0) { "at must be 0..1" }
+            require(speed in 0.0625..16.0) { "speed must be 0.0625..16" }
+            val out = JSONObject().put("at", at).put("speed", speed)
+            if (p.has("slope")) out.put("slope", p.number("slope", 0.0))
+            curve.put(out)
+        }
+        val command = cmd("setClipSpeedCurve").put("clipId", clip.id)
+            .put("curve", if (curve.length() == 0) JSONObject.NULL else curve)
+            .put("ripple", args.optBoolean("ripple", false))
+        return Result(true, listOf(command), "Sets a ${curve.length()}-point speed curve on ${clip.id}.")
+    }
+
+    private fun chain(args: JSONObject, context: Context, clip: AiEditPlanner.ClipInfo, key: String): JSONArray =
+        args.optJSONArray(key) ?: context.clipJson[clip.id]?.optJSONArray(key) ?: JSONArray()
+
+    private fun effectEntry(args: JSONObject, chain: JSONArray): Int {
+        val id = args.optionalString("effect_id")
+        val indexed = args.optInt("entry", args.optInt("index", -1))
+        when {
+            indexed in 0 until chain.length() -> return indexed
+            id != null -> for (i in 0 until chain.length()) {
+                if (chain.optJSONObject(i)?.optString("id") == id) return i
+            }
+            chain.length() == 1 -> return 0
+        }
+        throw IllegalArgumentException("Effect not found on the clip. Add it first.")
+    }
+
+    private fun patchChain(clipId: String, key: String, chain: JSONArray, note: String) =
+        Result(true, listOf(cmd("updateClip").put("clipId", clipId).put("patch", JSONObject().put(key, chain))), note)
+
+    private fun patchArray(key: String, args: JSONObject, context: Context, label: String, alias: String = key): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val chain = args.optJSONArray(alias) ?: args.optJSONArray(key) ?: throw IllegalArgumentException("$alias is required")
+        return patchChain(clip.id, key, chain, "Replaces $label on ${clip.id}.")
+    }
+
+    private fun addFilter(args: JSONObject, context: Context, defaultKey: String): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val id = args.optionalString("effect_id") ?: throw IllegalArgumentException("effect_id is required")
+        require(id.matches(Regex("[A-Za-z0-9._-]+"))) { "Invalid effect id" }
+        val key = args.optionalString("chain") ?: defaultKey
+        require(key in setOf("filters", "videoEffects")) { "chain must be filters or videoEffects" }
+        val chain = chain(args, context, clip, key)
+        val params = args.optJSONObject("params") ?: JSONObject()
+        val entry = JSONObject().put("id", id).put("params", params)
+        val next = JSONArray(chain)
+        if (args.optBoolean("replace")) {
+            for (i in next.length() - 1 downTo 0) if (next.optJSONObject(i)?.optString("id") == id) next.remove(i)
+        }
+        next.put(entry)
+        return patchChain(clip.id, key, next, "Adds $id to ${clip.id}.")
+    }
+
+    private fun removeFilter(args: JSONObject, context: Context, key: String): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val chain = chain(args, context, clip, key)
+        val entry = effectEntry(args, chain)
+        val next = JSONArray(chain); next.remove(entry)
+        return patchChain(clip.id, key, next, "Removes effect $entry from ${clip.id}.")
+    }
+
+    private fun reorderFilter(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val chain = chain(args, context, clip, "videoEffects")
+        val from = args.number("from", -1.0).toInt(); val to = args.number("to", -1.0).toInt()
+        require(from in 0 until chain.length() && to in 0 until chain.length()) { "Effect indexes are out of range" }
+        val next = JSONArray(chain)
+        val moving = next.get(from); next.remove(from); next.put(to, moving)
+        return patchChain(clip.id, "videoEffects", next, "Reorders effects on ${clip.id}.")
+    }
+
+    private fun setEffectParam(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val key = args.optionalString("chain") ?: "videoEffects"
+        val chain = JSONArray(chain(args, context, clip, key))
+        val entry = effectEntry(args, chain)
+        val id = args.optionalString("effect_id")
+        val item = chain.getJSONObject(entry)
+        val params = JSONObject(item.optJSONObject("params").toString())
+        params.put(args.optionalString("param") ?: args.optionalString("key") ?: throw IllegalArgumentException("key is required"), args.number("value", 0.0))
+        item.put("params", params); chain.put(entry, item)
+        return patchChain(clip.id, key, chain, "Sets an effect parameter on ${clip.id}.")
+    }
+
+    private fun addEffectLayer(args: JSONObject): Result {
+        val id = args.optionalString("effect_id") ?: throw IllegalArgumentException("effect_id is required")
+        require(id.matches(Regex("[A-Za-z0-9._-]+"))) { "Invalid effect id" }
+        val command = cmd("addLayerClip").put("trackId", JSONObject.NULL)
+            .put("start", args.number("start_seconds", 0.0))
+            .put("duration", args.number("duration_seconds", 5.0))
+            .put("effectId", id).put("name", args.optionalString("name") ?: id).put("sound", false)
+        return Result(true, listOf(command), "Adds an effect layer.")
+    }
+
+    private fun setTransition(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val id = args.optionalString("transition_id")
+        val value = if (id == null) JSONObject.NULL else JSONObject().put("id", id)
+            .put("duration", args.number("duration_seconds", 0.5))
+            .put("params", args.optJSONObject("params") ?: JSONObject())
+        return Result(true, listOf(cmd("updateClip").put("clipId", clip.id).put("patch", JSONObject().put("transitionIn", value))), "Sets the transition on ${clip.id}.")
+    }
+
+    private fun patchText(field: String, args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val value = args.optionalString(field) ?: throw IllegalArgumentException("$field is required")
+        return Result(true, listOf(cmd("updateClip").put("clipId", clip.id).put("patch", JSONObject().put(field, value))), "Sets ${clip.id} $field.")
+    }
+
+    private fun patchNumber(field: String, args: JSONObject, context: Context, range: ClosedFloatingPointRange<Double>): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val value = args.number(field, 1.0)
+        require(value in range) { "$field must be ${range.start}..${range.endInclusive}" }
+        return Result(true, listOf(cmd("updateClip").put("clipId", clip.id).put("patch", JSONObject().put(field, value))), "Sets ${clip.id} $field.")
+    }
+
+    private fun setMask(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val shape = (args.optionalString("shape") ?: "circle").lowercase()
+        require(shape in setOf("linear", "mirror", "rectangle", "circle", "heart", "star")) { "Unsupported mask shape" }
+        val mask = JSONObject().put("shape", shape)
+        for (field in listOf("x", "y", "width", "height", "rotation", "roundness", "feather")) {
+            if (args.has(field)) mask.put(field, args.number(field, 0.0))
+        }
+        if (args.has("invert")) mask.put("invert", args.getBoolean("invert"))
+        return Result(true, listOf(cmd("updateClip").put("clipId", clip.id).put("patch", JSONObject().put("mask", mask))), "Sets a $shape mask on ${clip.id}.")
+    }
+
+    private fun addFlash(args: JSONObject): Result {
+        val start = args.number("at_seconds", 0.0)
+        require(start in 0.0..86_400.0) { "at_seconds is out of range" }
+        val duration = args.number("duration_seconds", 0.25)
+        require(duration in 0.05..60.0) { "duration_seconds must be 0.05..60" }
+        val colour = colour(args.optionalString("color") ?: "#ffffff")
+        val style = JSONObject().put("kind", "square").put("fill", colour)
+            .put("size", 2.0).put("stroke", "").put("strokeWidth", 0.0)
+        val command = cmd("addShapeClip").put("trackId", JSONObject.NULL).put("above", true)
+            .put("start", start).put("style", style).put("duration", duration).put("name", "Flash")
+        return Result(true, listOf(command), "Adds a solid $colour flash at ${fmt(start)}s.")
+    }
+
+    private fun addClip(args: JSONObject): Result {
+        val mediaId = args.optionalString("media_id") ?: throw IllegalArgumentException("media_id is required")
+        val trackId = args.optionalString("track_id")
+        val command = if (trackId == null) cmd("addClipAtFirstFree").put("mediaId", mediaId) else cmd("addClip").put("mediaId", mediaId).put("trackId", trackId)
+        command.put("start", args.optionalDouble("start_seconds") ?: args.optionalDouble("start") ?: 0.0)
+            .put("ripple", args.optBoolean("ripple", false))
+        return Result(true, listOf(command), "Adds media $mediaId.")
+    }
+
+    private fun addMedia(args: JSONObject): Result {
+        val path = args.optionalString("path") ?: throw IllegalArgumentException("path is required")
+        val kind = (args.optionalString("kind") ?: "video").lowercase()
+        require(kind in setOf("video", "audio", "image")) { "kind must be video, audio or image" }
+        val item = JSONObject().put("path", path).put("name", args.optionalString("name") ?: path.substringAfterLast('/'))
+            .put("duration", args.optionalDouble("duration")?.let { if (it > 0) it else JSONObject.NULL } ?: JSONObject.NULL)
+            .put("kind", kind)
+            .put("width", args.optInt("width", 0).takeIf { it > 0 } ?: JSONObject.NULL)
+            .put("height", args.optInt("height", 0).takeIf { it > 0 } ?: JSONObject.NULL)
+            .put("frameRate", args.optionalDouble("fps")?.let { if (it > 0) it else JSONObject.NULL } ?: JSONObject.NULL)
+            .put("videoCodec", args.optionalString("video_codec") ?: JSONObject.NULL)
+            .put("audioCodec", args.optionalString("audio_codec") ?: JSONObject.NULL)
+            .put("hasAudio", args.optBoolean("has_audio", true))
+        return Result(true, listOf(cmd("addMedia").put("item", item)), "Imports $path into the bin.")
+    }
+
+    private fun setSpeed(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val speed = args.number("speed", 1.0)
+        require(speed in 0.0625..16.0) { "speed must be 0.0625..16" }
+        return Result(true, listOf(cmd("setClipSpeed").put("clipId", clip.id).put("speed", speed).put("ripple", args.optBoolean("ripple", false))), "Sets ${clip.id} speed to $speed.")
+    }
+
+    private fun frameClip(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val framing = (args.optionalString("framing") ?: "fit").lowercase()
+        require(framing in setOf("fit", "fill")) { "framing must be fit or fill" }
+        return Result(true, listOf(cmd("frameClip").put("clipId", clip.id).put("framing", framing).put("at", args.number("at_seconds", context.playheadSeconds))), "Sets ${clip.id} framing.")
+    }
+
+    private fun mergeClips(args: JSONObject, context: Context): Result {
+        val ids = JSONArray()
+        (args.optJSONArray("clip_ids")?.stringList() ?: emptyList()).forEach { ids.put(resolve(it, context).id) }
+        require(ids.length() >= 2) { "Select at least two pieces" }
+        return Result(true, listOf(cmd("mergeClips").put("clipIds", ids)), "Merges ${ids.length()} pieces.")
+    }
+
+    private fun idCommand(op: String, args: JSONObject, context: Context, note: String): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        return Result(true, listOf(cmd(op).put("clipId", clip.id)), note)
+    }
+
+    private fun setBeats(args: JSONObject, context: Context): Result {
+        val mediaId = args.optionalString("media_id") ?: throw IllegalArgumentException("media_id is required")
+        val marks = args.optJSONArray("marks") ?: throw IllegalArgumentException("marks is required")
+        val array = JSONArray(marks)
+        val existing = context.timelineExtra.optJSONObject(BEATS_KEY)
+        val all = if (existing == null) JSONObject() else JSONObject(existing.toString())
+        all.put(mediaId, array)
+        return Result(true, listOf(cmd("setTimelineExtra").put("key", BEATS_KEY).put("value", all)), "Stores ${marks.length()} beat marks for $mediaId.")
+    }
+
+    private fun setTimelineBackground(args: JSONObject): Result {
+        val background = args.optJSONObject("background") ?: throw IllegalArgumentException("background is required")
+        val value = args.optionalString("value")
+        if (value != null) {
+            require(value in setOf("none", "blur")) { "value must be none or blur" }
+            background.put("type", value)
+        }
+        return Result(true, listOf(cmd("setTimelineExtra").put("key", "background").put("value", background)), "Stores the canvas background on the active timeline.")
+    }
+
+    private fun setTimelineLinkage(args: JSONObject): Result {
+        require(args.has("value")) { "value is required" }
+        return Result(true, listOf(cmd("setTimelineExtra").put("key", "linkage").put("value", args.getBoolean("value"))), "Sets timeline linkage.")
+    }
+
+    private fun setCanvas(args: JSONObject): Result {
+        val width = args.number("width", 0.0).toInt(); val height = args.number("height", 0.0).toInt()
+        require(width > 0 && height > 0) { "width and height must be positive" }
+        val timelineId = args.optionalString("timeline_id") ?: context.timelineId
+            ?: return Result(false, error = "set_canvas needs a timeline_id; read it from the project document.")
+        val video = JSONObject().put("width", width).put("height", height)
+        val fps = if (args.has("fps")) args.number("fps", 30.0) else 30.0
+        require(fps > 0.0 && fps.isFinite()) { "fps must be positive" }
+        val den = 1000L
+        video.put("rateNum", (fps * den).toLong()).put("rateDen", den)
+        return Result(true, listOf(cmd("setTimelineVideo").put("timelineId", timelineId).put("video", video)), "Sets the canvas to ${width}x${height}.")
+    }
+
+    private fun setTextStyle(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val style = args.optJSONObject("style") ?: throw IllegalArgumentException("style is required")
+        val patch = if (args.optBoolean("merge")) {
+            val current = context.clipJson[clip.id]?.optJSONObject("text") ?: JSONObject()
+            val merged = JSONObject(current.toString()); style.keys().forEach { merged.put(it, style.get(it)) }; merged
+        } else style
+        return Result(true, listOf(cmd("updateClip").put("clipId", clip.id).put("patch", JSONObject().put("text", patch))), "Updates ${clip.id} text style.")
+    }
+
+    private fun styleTextRange(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val patch = args.optJSONObject("patch") ?: throw IllegalArgumentException("patch is required")
+        val command = cmd("styleTextRange").put("clipId", clip.id)
+            .put("start", args.number("start", 0.0).toInt()).put("end", args.number("end", 0.0).toInt())
+            .put("patch", patch)
+        return Result(true, listOf(command), "Styles part of ${clip.id}.")
+    }
+
+    private fun clearTextStyles(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val command = cmd("clearTextStyles").put("clipId", clip.id)
+        if (args.has("start")) command.put("start", args.number("start", 0.0).toInt())
+        if (args.has("end")) command.put("end", args.number("end", 0.0).toInt())
+        return Result(true, listOf(command), "Clears word styling on ${clip.id}.")
+    }
+
+    private fun setCutout(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val value = if (args.has("cutout")) args.opt("cutout") ?: JSONObject.NULL else JSONObject.NULL
+        return Result(true, listOf(cmd("setClipCutout").put("clipId", clip.id).put("cutout", value)), "Sets ${clip.id} cutout.")
+    }
+
+    private fun setStabilize(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val value = if (args.has("stabilize")) args.opt("stabilize") ?: JSONObject.NULL else JSONObject.NULL
+        return Result(true, listOf(cmd("setClipStabilize").put("clipId", clip.id).put("stabilize", value)), "Sets ${clip.id} stabilization.")
+    }
+
+    private fun addCutoutStroke(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val stroke = args.optJSONObject("stroke") ?: throw IllegalArgumentException("stroke is required")
+        return Result(true, listOf(cmd("addCutoutStroke").put("clipId", clip.id).put("stroke", stroke)), "Adds a cutout stroke to ${clip.id}.")
     }
 
     private fun resolve(reference: String, context: Context): AiEditPlanner.ClipInfo =

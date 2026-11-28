@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.artcraftandroid.capcraft.ai.edits.EditorActionRegistry
+import io.github.artcraftandroid.capcraft.ai.edits.EditorCapabilityCatalog
 import io.github.artcraftandroid.capcraft.settings.AiProviderRepository
 import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
@@ -62,6 +63,7 @@ fun AiPanel(vm: EditorViewModel) {
                     JSONObject()
                         .put("id", c.id).put("track_id", c.trackId).put("kind", c.kind.toString())
                         .put("name", c.name).put("text", c.text)
+                        .put("json", runCatching { JSONObject(c.json) }.getOrNull() ?: JSONObject.NULL)
                         .put("start_seconds", c.startUs.toDouble() / 1_000_000.0)
                         .put("duration_seconds", c.durationUs.toDouble() / 1_000_000.0),
                 )
@@ -76,6 +78,7 @@ fun AiPanel(vm: EditorViewModel) {
             .put("selected_id", vm.selected ?: JSONObject.NULL)
             .put("selected_ids", JSONArray(vm.chosen.orEmpty()))
             .put("actions", JSONArray(EditorActionRegistry.actions))
+            .put("action_schemas", EditorCapabilityCatalog.catalogueJson())
             .put("rows", rows)
     }
 
@@ -133,7 +136,7 @@ fun AiPanel(vm: EditorViewModel) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text("Using ${provider?.name ?: "no provider"}. Configure in Settings > AI & Providers.", style = Type.Tiny)
             Spacer(Modifier.height(8.dp))
-            Text("No frames or audio are sent. Only the timeline summary and your prompt.", style = Type.Tiny)
+            Text("No frames or audio are sent. Only the timeline summary, action catalogue and your prompt.", style = Type.Tiny)
             Spacer(Modifier.height(12.dp))
             Box(
                 Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 160.dp)
@@ -198,29 +201,15 @@ private fun systemPrompt(): String = """
     You are an editor AI for CapCraft. You can see a JSON summary of the editable timeline.
     You cannot see frames or hear audio. Never invent visual details.
     Reply with ONLY a JSON call: {"action":"NAME","arguments":{...}}.
-    Available actions:
-    inspect_timeline {}
-    select_clip {"clip_id":"c3"}
-    add_text {"text":"TARGET ACQUIRED","at_seconds":5,"duration_seconds":3,"color":"#ffffff"}
-    add_shape {"shape":"square|rect|circle|triangle|parallelogram|trapezoid|line|arrow|star|heart|hexagon|diamond","start_seconds":5,"duration_seconds":3,"color":"#ffffff"}
-    move_clips {"clips":["c3"],"delta_seconds":5}
-    move_clips {"clips":["c3"],"start_seconds":5,"track":"above"}
-    move_clips {"clips":["c3"],"before":"c7"}
-    set_clip_transform {"clip_id":"c3","center":true,"scale":0.5}
-    set_clip_transform {"clip_id":"c3","delta_y":-0.15}
-    set_clip_transform {"clip_id":"c3","offset_x":-0.4,"offset_y":0,"rotation":0}
-    trim_clip {"clip_id":"c3","edge":"start|end","delta_seconds":0.5}
-    split_clips {"clips":["c3"],"at_seconds":5}
-    remove_clips {"clips":["c3"],"ripple":false}
-    add_track {}
-    move_track {"track_id":"t2","index":2}
-    remove_track {"track_id":"t2"}
-    set_track_flag {"track_id":"t2","flag":"visible|muted","value":false}
-    set_volume {"clip_id":"c3","volume":0.8}
-    set_fade {"clip_id":"c3","edge":"in|out","seconds":0.3}
+    You may chain operations by returning {"action":"batch","arguments":{"calls":[{"action":"...","arguments":{}}, ...]}}.
+    Use native_command only for a listed native op and supply its native fields inside args.
     References may be ids, names, visible text, "this" or "selected". "above"/"below" moves between tracks.
     Positive delta_y moves down; negative moves up. Offsets are frame fractions.
-    If ambiguous, ask with {"action":"select_clip","arguments":{"clip_id":"..."}} only when a single clip is truly clear; otherwise use inspect_timeline first.
+    Key times are absolute at_seconds converted by the registry to clip-local fractions.
+    Effect and transition ids must come from the native catalogue; use list_capabilities to discover actions.
+    The user sees and approves every proposed edit before anything is applied.
+    Available capabilities:
+    ${EditorCapabilityCatalog.promptSummary()}
 """.trimIndent()
 
 /** Converts model output into one registry call, accepting a few harmless wrapper shapes. */

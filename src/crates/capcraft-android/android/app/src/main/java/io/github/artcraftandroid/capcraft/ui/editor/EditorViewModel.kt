@@ -846,6 +846,18 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             selectedId = selected,
             selectedIds = chosen.orEmpty().toList(),
             playheadSeconds = playhead.toDouble() / 1_000_000.0,
+            clipJson = view?.rows?.flatMap { row -> row.clips }.orEmpty().associate { c ->
+                c.id to (runCatching { JSONObject(c.json) }.getOrNull() ?: JSONObject())
+            },
+            timelineExtra = JSONObject().apply {
+                for (key in listOf(BEATS, LINKAGE_EXTRA)) {
+                    val raw = session?.extra(key).orEmpty()
+                    if (raw.isNotBlank()) runCatching { put(key, JSONObject(raw)) }
+                }
+            },
+            timelineId = runCatching {
+                session?.document()?.let { JSONObject(it).optString("activeTimelineId").takeIf { id -> id.isNotBlank() } }
+            }.getOrNull(),
         )
     }
 
