@@ -644,6 +644,12 @@ object EditorActionRegistry {
         require(key in setOf("filters", "videoEffects")) { "chain must be filters or videoEffects" }
         val chain = chain(args, context, clip, key)
         val params = args.optJSONObject("params") ?: JSONObject()
+        val packageItem = packages(if (key == "filters") "audio" else "effect").firstOrNull { it.id == id }
+        if (packageItem != null) {
+            for (param in packageItem.params) {
+                if (!params.has(param.key)) params.put(param.key, param.default)
+            }
+        }
         val entry = JSONObject().put("id", id).put("params", params)
         val next = copy(chain)
         if (args.optBoolean("replace")) {
@@ -679,7 +685,13 @@ object EditorActionRegistry {
         val id = args.optionalString("effect_id")
         val item = chain.getJSONObject(entry)
         val params = JSONObject(item.optJSONObject("params")?.toString() ?: "{}")
-        params.put(args.optionalString("param") ?: args.optionalString("key") ?: throw IllegalArgumentException("key is required"), args.number("value", 0.0))
+        val param = args.optionalString("param") ?: args.optionalString("key") ?: throw IllegalArgumentException("key is required")
+        val value = args.number("value", 0.0)
+        val packageItem = packages(if (key == "filters") "audio" else "effect").firstOrNull { it.id == item.optString("id") }
+        packageItem?.params?.firstOrNull { it.key == param }?.let {
+            require(value in it.min..it.max) { "$param must be ${it.min}..${it.max}" }
+        }
+        params.put(param, value)
         item.put("params", params); chain.put(entry, item)
         return patchChain(clip.id, key, chain, "Sets an effect parameter on ${clip.id}.")
     }

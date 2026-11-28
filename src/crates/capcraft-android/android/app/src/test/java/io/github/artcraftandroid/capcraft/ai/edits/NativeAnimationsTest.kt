@@ -91,6 +91,38 @@ class NativeAnimationsTest {
     }
 
     @Test
+    fun effectsAreDiscoveredAndParameterChecked() {
+        val available = EditorActionRegistry.execute("list_effect_packages", JSONObject().put("kind", "effect"), context())
+        assertTrue(available.error, available.ok)
+        val listed = JSONArray(available.feedback)
+        assertTrue(listed.length() > 100)
+        val chosen = (0 until listed.length()).map { listed.getJSONObject(it) }
+            .first { it.getJSONArray("params").length() > 0 }
+        val added = EditorActionRegistry.execute("add_video_effect", JSONObject()
+            .put("clip_id", "c1").put("effect_id", chosen.getString("id")), context())
+        assertTrue(added.error, added.ok)
+        val params = added.commands.first().getJSONObject("patch").getJSONArray("videoEffects")
+            .getJSONObject(0).getJSONObject("params")
+        val param = chosen.getJSONArray("params").getJSONObject(0)
+        assertEquals(param.getDouble("default"), params.getDouble(param.getString("key")), 0.001)
+        val paramName = param.getString("key")
+        val tooHigh = param.getDouble("max") + (param.getDouble("max") - param.getDouble("min")).coerceAtLeast(1.0)
+        val withEffect = EditorActionRegistry.Context(
+            clips = listOf(text),
+            tracks = listOf(AiEditPlanner.TrackInfo("t1", "text", 0)),
+            selectedId = "c1",
+            clipJson = mapOf("c1" to JSONObject().put("videoEffects", JSONArray().put(
+                JSONObject().put("id", chosen.getString("id")).put("params", JSONObject())
+            ))),
+        )
+        val rejected = EditorActionRegistry.execute("set_effect_param", JSONObject()
+            .put("clip_id", "c1").put("effect_id", chosen.getString("id"))
+            .put("key", paramName).put("value", tooHigh), withEffect)
+        assertFalse(rejected.ok)
+        assertTrue(rejected.error.orEmpty().contains(paramName))
+    }
+
+    @Test
     fun wordRevealUsesNativeEffectPackage() {
         val applied = EditorActionRegistry.execute("set_clip_animation", JSONObject()
             .put("clip_id", "c1").put("part", "in").put("name", "Karaoke")
