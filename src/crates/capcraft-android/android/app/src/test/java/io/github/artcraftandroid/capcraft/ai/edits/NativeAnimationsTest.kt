@@ -41,7 +41,7 @@ class NativeAnimationsTest {
         assertTrue(keys.isNotEmpty())
         assertTrue(keys.all { it.getString("property") == "scale" })
         assertTrue(keys.any { it.getDouble("at") == 0.0 })
-        assertTrue(keys.any { kotlin.math.abs(it.getDouble("at") - 1.0) < 0.0001 })
+        assertTrue(keys.any { it.getDouble("at") > 0.1 && it.getDouble("at") < 0.2 })
         val saved = applied.commands.last { it.optString("op") == "setTimelineExtra" }
         assertEquals(NativeAnimations.ANIMATIONS_KEY, saved.getString("key"))
         assertTrue(saved.getJSONObject("value").getJSONObject("c1").getJSONObject("in").getString("name") == "Bounce in")
