@@ -84,7 +84,7 @@ object EditorActionRegistry {
             "set_beats" -> setBeats(args, context)
             "set_timeline_background" -> setTimelineBackground(args)
             "set_timeline_linkage" -> setTimelineLinkage(args)
-            "set_canvas" -> setCanvas(args)
+            "set_canvas" -> setCanvas(args, context)
             "set_text_style" -> setTextStyle(args, context)
             "style_text_range" -> styleTextRange(args, context)
             "clear_text_styles" -> clearTextStyles(args, context)
@@ -654,7 +654,7 @@ object EditorActionRegistry {
         return Result(true, listOf(cmd("setTimelineExtra").put("key", "linkage").put("value", args.getBoolean("value"))), "Sets timeline linkage.")
     }
 
-    private fun setCanvas(args: JSONObject): Result {
+    private fun setCanvas(args: JSONObject, context: Context): Result {
         val width = args.number("width", 0.0).toInt(); val height = args.number("height", 0.0).toInt()
         require(width > 0 && height > 0) { "width and height must be positive" }
         val timelineId = args.optionalString("timeline_id") ?: context.timelineId
