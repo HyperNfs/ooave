@@ -99,6 +99,8 @@ sealed interface Panel {
     data object BatchEdit : Panel
     data object Beats : Panel
     data object Stabilize : Panel
+    /** AI assistant: chat over the current timeline, with proposed edits. */
+    data object Ai : Panel
 
     /** What a package picker applies to. */
     enum class Target { Clip, Layer }
@@ -781,6 +783,12 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     /** Adds a title at the playhead, selects it and hands its id to [onCreated]. */
     fun addText(style: JSONObject, durationUs: Long = 3_000_000, onCreated: (String) -> Unit = {}) {
         edit(select = { v -> v.createdId.ifEmpty { null }?.also(onCreated) }) { addText(playhead, durationUs, style.toString()) }
+    }
+
+    /** Adds a title at [atUs], selects it and hands its id to [onCreated].
+     *  Keeps undo/redo and saving on exactly the same path as the Text tool. */
+    fun addTextAt(atUs: Long, style: JSONObject, durationUs: Long = 3_000_000, onCreated: (String) -> Unit = {}) {
+        edit(select = { v -> v.createdId.ifEmpty { null }?.also(onCreated) }) { addText(atUs, durationUs, style.toString()) }
     }
 
     /** Adds a filter or effect layer at the playhead and selects it. */
