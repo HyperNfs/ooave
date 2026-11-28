@@ -221,7 +221,7 @@ object EditorActionRegistry {
             val old = mine.optJSONObject(part) ?: continue
             chosen[part] = NativeAnimations.Chosen(old.optString("name"), seconds.toFloat())
         }
-        for (part in parts) chosen[part]?.let { chosen[part] = it.copy(seconds = seconds) }
+        for (part in parts) chosen[part]?.let { chosen[part] = it.copy(seconds = seconds.toFloat()) }
         val plan = NativeAnimations.plan(clipId, context.clipJson[clipId] ?: JSONObject(), current, chosen, maxSeconds, clipIdIsText(context, clipId))
         return Result(true, plan.commands, plan.feedback)
     }

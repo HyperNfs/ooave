@@ -189,7 +189,7 @@ object NativeAnimations {
         val loop = chosen["loop"]?.let { find("loop", it.name, isText) }
         val span = maxSeconds.coerceAtLeast(0.1)
         if (loop != null) {
-            val rounds = (span / chosen.getValue("loop").seconds.toDouble().coerceAtLeast(0.1)).toInt().coerceIn(1, 60)
+            val rounds = (span / chosen.getValue("loop")!!.seconds.toDouble().coerceAtLeast(0.1)).toInt().coerceIn(1, 60)
             for (i in 0 until rounds) lay(loop, i.toDouble() / rounds, 1.0 / rounds)
         } else if (combo != null) {
             lay(combo, 0.0, 1.0)
@@ -212,7 +212,7 @@ object NativeAnimations {
             val next = JSONArray()
             if (words != null) {
                 next.put(JSONObject().put("id", WORDS).put("params", JSONObject()
-                    .put("span", chosen.getValue("in").seconds.toDouble()).put("karaoke", if (words == WORD_KARAOKE) 1 else 0)))
+                    .put("span", chosen.getValue("in")!!.seconds.toDouble()).put("karaoke", if (words == WORD_KARAOKE) 1 else 0)))
             }
             val copy = JSONArray()
             for (i in 0 until chain.length()) {
