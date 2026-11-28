@@ -53,6 +53,8 @@ object EditorActionRegistry {
                 JSONObject().put("op", action).put("args", args)
             )
             "set_clip_key" -> keyCommand("setClipKey", args, context, withAt = true, withValue = true, withEase = true)
+            "set_keyframe_sequence" -> setKeyframeSequence(args, context)
+            "move_clip_key" -> moveClipKey(args, context)
             "clear_clip_key" -> keyCommand("clearClipKey", args, context, withAt = true)
             "clear_clip_keys" -> keyCommand("clearClipKeys", args, context)
             "set_effect_key" -> effectKeyCommand("setEffectKey", args, context, withAt = true, withValue = true, withEase = true)
@@ -144,6 +146,7 @@ object EditorActionRegistry {
 
     private fun actionIsSideEffect(action: String) = action !in setOf(
         "inspect_timeline", "select_clip", "list_capabilities", "describe_capability", "explain",
+        "list_animations", "list_effect_packages",
     )
 
     private const val BEATS_KEY = "capcraftBeats"
@@ -478,6 +481,49 @@ object EditorActionRegistry {
         if (withValue) command.put("value", args.number("value", 0.0))
         if (withEase && args.has("ease")) command.put("ease", ease(args.opt("ease")))
         return Result(true, listOf(command), "$op on ${clip.id} at ${property}.")
+    }
+
+    private fun setKeyframeSequence(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val property = canonicalProperty(args.optionalString("property") ?: throw IllegalArgumentException("property is required"))
+        val keys = args.optJSONArray("keys") ?: throw IllegalArgumentException("keys is required")
+        require(keys.length() in 1..200) { "keys must contain 1..200 entries" }
+        val commands = mutableListOf<JSONObject>()
+        if (args.optBoolean("clear_existing", false)) {
+            commands += cmd("clearClipKeys").put("clipId", clip.id).put("property", property)
+        }
+        for (i in 0 until keys.length()) {
+            val key = keys.getJSONObject(i)
+            val at = fractionAt(JSONObject().put("at_seconds", key.number("at_seconds", 0.0)), context, clip)
+            val command = cmd("setClipKey").put("clipId", clip.id).put("property", property)
+                .put("at", at).put("value", key.number("value", 0.0))
+            if (key.has("ease")) command.put("ease", ease(key.opt("ease")))
+            commands += command
+        }
+        return Result(true, commands, "Creates ${keys.length()} native ${property} keys on ${clip.id}.")
+    }
+
+    private fun moveClipKey(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val property = canonicalProperty(args.optionalString("property") ?: throw IllegalArgumentException("property is required"))
+        val from = fractionAt(JSONObject().put("at_seconds", args.number("from_seconds", 0.0)), context, clip)
+        val to = fractionAt(JSONObject().put("at_seconds", args.number("to_seconds", 0.0)), context, clip)
+        val old = context.clipJson[clip.id]?.optJSONObject("keys")?.optJSONArray(property)
+        val existing = (0 until (old?.length() ?: 0)).mapNotNull { i ->
+            val k = old?.optJSONObject(i) ?: return@mapNotNull null
+            k.takeIf { it.optDouble("at", -1.0) == from }?.let {
+                k.optDouble("value", context.clipJson[clip.id]?.optDouble(property, 0.0) ?: 0.0) to k.opt("ease")
+            }
+        }.firstOrNull() ?: (context.clipJson[clip.id]?.optDouble(property, 0.0) ?: 0.0) to null
+        val command = cmd("setClipKey").put("clipId", clip.id).put("property", property)
+            .put("at", to).put("value", args.optionalDouble("value") ?: existing.first)
+        val eased = if (args.has("ease")) args.opt("ease") else existing.second
+        if (eased != null) command.put("ease", ease(eased))
+        val commands = if (from == to) listOf(command) else listOf(
+            cmd("clearClipKey").put("clipId", clip.id).put("property", property).put("at", from),
+            command,
+        )
+        return Result(true, commands, "Moves a ${property} key from ${fmt(from)} to ${fmt(to)} on ${clip.id}.")
     }
 
     private fun effectKeyCommand(

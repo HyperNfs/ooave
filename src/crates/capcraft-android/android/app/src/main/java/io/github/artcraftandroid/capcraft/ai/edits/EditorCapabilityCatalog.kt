@@ -58,6 +58,8 @@ object EditorCapabilityCatalog {
 
         // Keyframes and animation (highest priority)
         cap("set_clip_key", "keyframes", "Sets a key on a clip property at a timeline second with easing.", p("clip_id", "string"), p("property", "string", true), p("at_seconds", "number", true), p("value", "number", true), p("ease", "string|array"), nativeOp = "setClipKey"),
+        cap("set_keyframe_sequence", "keyframes", "Creates a named multi-step native keyframe animation with per-key easing.", p("clip_id", "string"), p("property", "string", true), p("keys", "array", true, "[{at_seconds,value,ease}]"), p("clear_existing", "boolean"), nativeOp = "setClipKey"),
+        cap("move_clip_key", "keyframes", "Moves one key to a different timeline second.", p("clip_id", "string"), p("property", "string", true), p("from_seconds", "number", true), p("to_seconds", "number", true), p("value", "number"), p("ease", "string|array"), nativeOp = "setClipKey"),
         cap("clear_clip_key", "keyframes", "Removes one clip key.", p("clip_id", "string"), p("property", "string", true), p("at_seconds", "number", true), nativeOp = "clearClipKey"),
         cap("clear_clip_keys", "keyframes", "Removes every key from one clip property.", p("clip_id", "string"), p("property", "string", true), nativeOp = "clearClipKeys", destructive = true),
         cap("set_effect_key", "keyframes", "Keys an effect parameter at a timeline second.", p("clip_id", "string"), p("effect_id", "string"), p("entry", "integer"), p("key", "string", true), p("at_seconds", "number", true), p("value", "number", true), p("ease", "string|array"), nativeOp = "setEffectKey"),

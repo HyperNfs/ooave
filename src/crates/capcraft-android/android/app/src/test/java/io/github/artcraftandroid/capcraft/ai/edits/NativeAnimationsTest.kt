@@ -1,6 +1,7 @@
 package io.github.artcraftandroid.capcraft.ai.edits
 
 import io.github.artcraftandroid.capcraft.engine.NativeAnimations
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -63,6 +64,30 @@ class NativeAnimationsTest {
         assertTrue(removed.error, removed.ok)
         assertTrue(removed.commands.any { it.optString("op") == "clearClipKeys" })
         assertFalse(removed.commands.any { it.optString("op") == "removeClips" })
+    }
+
+    @Test
+    fun keyframeSequenceAndMoveUseNativeKeys() {
+        val base = context()
+        val sequence = EditorActionRegistry.execute("set_keyframe_sequence", JSONObject()
+            .put("clip_id", "c1").put("property", "scale").put("clear_existing", true)
+            .put("keys", JSONArray().put(JSONObject().put("at_seconds", 0.0).put("value", 0.2))
+                .put(JSONObject().put("at_seconds", 0.3).put("value", 1.2).put("ease", "out"))
+                .put(JSONObject().put("at_seconds", 2.3).put("value", 1.0))), base)
+        assertTrue(sequence.error, sequence.ok)
+        val keys = sequence.commands.filter { it.optString("op") == "setClipKey" }
+        assertEquals(3, keys.size)
+        assertEquals(0.0, keys[0].getDouble("at"), 0.001)
+        assertEquals(0.1, keys[1].getDouble("at"), 0.001)
+        assertEquals(0.1, keys[2].getDouble("at"), 0.001)
+        assertEquals("scale", keys[0].getString("property"))
+        val moved = EditorActionRegistry.execute("move_clip_key", JSONObject()
+            .put("clip_id", "c1").put("property", "opacity").put("from_seconds", 0.0)
+            .put("to_seconds", 1.0).put("value", 0.4), base)
+        assertTrue(moved.error, moved.ok)
+        assertEquals("clearClipKey", moved.commands.first().getString("op"))
+        assertEquals("setClipKey", moved.commands.last().getString("op"))
+        assertEquals(0.4, moved.commands.last().getDouble("value"), 0.001)
     }
 
     @Test
