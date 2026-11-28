@@ -482,7 +482,7 @@ object EditorActionRegistry {
         val chain = chain(args, context, clip, key)
         val params = args.optJSONObject("params") ?: JSONObject()
         val entry = JSONObject().put("id", id).put("params", params)
-        val next = JSONArray(chain)
+        val next = copy(chain)
         if (args.optBoolean("replace")) {
             for (i in next.length() - 1 downTo 0) if (next.optJSONObject(i)?.optString("id") == id) next.remove(i)
         }
@@ -494,7 +494,7 @@ object EditorActionRegistry {
         val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
         val chain = chain(args, context, clip, key)
         val entry = effectEntry(args, chain)
-        val next = JSONArray(chain); next.remove(entry)
+        val next = copy(chain); next.remove(entry)
         return patchChain(clip.id, key, next, "Removes effect $entry from ${clip.id}.")
     }
 
@@ -503,7 +503,7 @@ object EditorActionRegistry {
         val chain = chain(args, context, clip, "videoEffects")
         val from = args.number("from", -1.0).toInt(); val to = args.number("to", -1.0).toInt()
         require(from in 0 until chain.length() && to in 0 until chain.length()) { "Effect indexes are out of range" }
-        val next = JSONArray(chain)
+        val next = copy(chain)
         val moving = next.get(from); next.remove(from); next.put(to, moving)
         return patchChain(clip.id, "videoEffects", next, "Reorders effects on ${clip.id}.")
     }
@@ -511,7 +511,7 @@ object EditorActionRegistry {
     private fun setEffectParam(args: JSONObject, context: Context): Result {
         val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
         val key = args.optionalString("chain") ?: "videoEffects"
-        val chain = JSONArray(chain(args, context, clip, key))
+        val chain = copy(chain(args, context, clip, key))
         val entry = effectEntry(args, chain)
         val id = args.optionalString("effect_id")
         val item = chain.getJSONObject(entry)
@@ -632,7 +632,7 @@ object EditorActionRegistry {
     private fun setBeats(args: JSONObject, context: Context): Result {
         val mediaId = args.optionalString("media_id") ?: throw IllegalArgumentException("media_id is required")
         val marks = args.optJSONArray("marks") ?: throw IllegalArgumentException("marks is required")
-        val array = JSONArray(marks)
+        val array = copy(marks)
         val existing = context.timelineExtra.optJSONObject(BEATS_KEY)
         val all = if (existing == null) JSONObject() else JSONObject(existing.toString())
         all.put(mediaId, array)
@@ -745,4 +745,11 @@ object EditorActionRegistry {
     }
 
     private fun JSONArray.stringList(): List<String> = (0 until length()).mapNotNull { optString(it).takeIf { it.isNotBlank() } }
+
+    /** org.json's array copy constructor rejects a JSONArray on newer releases. */
+    private fun copy(array: JSONArray): JSONArray {
+        val out = JSONArray()
+        for (i in 0 until array.length()) out.put(array.opt(i))
+        return out
+    }
 }
