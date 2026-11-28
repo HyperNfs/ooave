@@ -35,6 +35,15 @@ class AiEditPlannerTest {
     }
 
     @Test
+    fun multiSelectionMovesTogether() {
+        val multi = context.copy(selectedIds = listOf("c1", "c2"))
+        val result = AiEditPlanner.planMove(multi, listOf("selected"), null, 2.0, null, null, null)
+        val edit = (result as AiEditPlanner.Result.Edit).edit as AiEdit.MoveClips
+        assertEquals(listOf("c1", "c2"), edit.moves.map { it.clipId })
+        assertEquals(listOf(7.0, 10.0), edit.moves.map { it.startSeconds })
+    }
+
+    @Test
     fun ambiguousReferenceAsksForClarification() {
         val ambiguous = context.copy(clips = listOf(text, text.copy(id = "c9", name = "TARGET ACQUIRED (copy)")))
         val result = AiEditPlanner.planMove(ambiguous, listOf("TARGET"), null, 1.0, null, null, null)

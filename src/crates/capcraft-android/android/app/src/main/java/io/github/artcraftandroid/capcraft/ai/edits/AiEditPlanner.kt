@@ -63,7 +63,12 @@ object AiEditPlanner {
         afterReference: String?,
     ): Result {
         val chosen = mutableListOf<ClipInfo>()
-        for (reference in references) {
+        val expanded = references.flatMap { reference ->
+            if (reference.trim().lowercase() in setOf("selected", "selection", "chosen")) {
+                context.selectedIds.ifEmpty { listOfNotNull(context.selectedId) }
+            } else listOf(reference)
+        }
+        for (reference in expanded) {
             when (val selection = select(context, reference)) {
                 is Selection.Found -> chosen.add(selection.clip)
                 is Selection.NeedClarification -> return Result.NeedClarification(selection.question)
