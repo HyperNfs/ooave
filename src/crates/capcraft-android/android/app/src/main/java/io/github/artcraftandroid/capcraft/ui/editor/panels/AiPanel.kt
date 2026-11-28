@@ -202,7 +202,7 @@ private fun systemPrompt(): String = """
     inspect_timeline {}
     select_clip {"clip_id":"c3"}
     add_text {"text":"TARGET ACQUIRED","at_seconds":5,"duration_seconds":3,"color":"#ffffff"}
-    add_shape {"shape":"rect|circle|triangle|line|star","start_seconds":5,"duration_seconds":3,"color":"#ffffff"}
+    add_shape {"shape":"square|rect|circle|triangle|parallelogram|trapezoid|line|arrow|star|heart|hexagon|diamond","start_seconds":5,"duration_seconds":3,"color":"#ffffff"}
     move_clips {"clips":["c3"],"delta_seconds":5}
     move_clips {"clips":["c3"],"start_seconds":5,"track":"above"}
     move_clips {"clips":["c3"],"before":"c7"}

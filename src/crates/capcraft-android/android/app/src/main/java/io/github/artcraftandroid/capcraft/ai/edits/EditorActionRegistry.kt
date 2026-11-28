@@ -89,14 +89,14 @@ object EditorActionRegistry {
     private fun cmd(op: String) = JSONObject().put("op", op)
 
     private fun describeTimeline(context: Context): String {
-        val clips = context.clips.joinToString(", ") { "${it.id} (${it.label()}) ${fmt(it.startSeconds)}s" }
+        val clips = context.clips.joinToString(", ") { "${it.id} (${AiEditPlanner.run { it.label() }}) ${fmt(it.startSeconds)}s" }
         val tracks = context.tracks.joinToString(", ") { "${it.id}:${it.kind}" }
         return "Tracks: $tracks. Clips: ${clips.ifEmpty { "none" }}. Playhead ${fmt(context.playheadSeconds)}s."
     }
 
     private fun selectClip(args: JSONObject, context: Context): Result {
         val reference = args.optionalString("clip_id") ?: throw IllegalArgumentException("clip_id is required")
-        return when (val selection = AiEditPlanner.select(context, reference)) {
+        return when (val selection = AiEditPlanner.select(plannerContext(context), reference)) {
             is AiEditPlanner.Selection.Found -> Result(true, feedback = "Selected ${selection.clip.id}.")
             is AiEditPlanner.Selection.NeedClarification -> Result(false, error = selection.question)
         }
@@ -125,8 +125,8 @@ object EditorActionRegistry {
     }
 
     private fun addShape(args: JSONObject): Result {
-        val kind = (args.optionalString("shape") ?: "rect").lowercase()
-        require(kind in setOf("rect", "circle", "triangle", "line", "star")) { "Unsupported shape: $kind" }
+        val kind = (args.optionalString("shape") ?: "square").lowercase()
+        require(kind in setOf("square", "rect", "circle", "triangle", "parallelogram", "trapezoid", "line", "arrow", "star", "heart", "hexagon", "diamond")) { "Unsupported shape: $kind" }
         val start = args.number("start_seconds", 0.0)
         require(start in 0.0..86_400.0) { "start_seconds must be between 0 and 86400" }
         val duration = args.number("duration_seconds", 3.0)
