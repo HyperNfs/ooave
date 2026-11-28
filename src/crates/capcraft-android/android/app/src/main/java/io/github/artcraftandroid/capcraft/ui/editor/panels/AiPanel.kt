@@ -26,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -75,16 +76,16 @@ fun AiPanel(vm: EditorViewModel) {
             row.clips.forEach { c ->
                 clips.put(JSONObject()
                     .put("id", c.id).put("kind", c.kind).put("name", c.name)
-                    .put("text", c.text).put("start_seconds", c.start_us / 1_000_000.0)
-                    .put("duration_seconds", c.duration_us / 1_000_000.0))
+                    .put("text", c.text).put("start_seconds", c.startUs.toDouble() / 1_000_000.0)
+                    .put("duration_seconds", c.durationUs.toDouble() / 1_000_000.0))
             }
             rows.put(JSONObject().put("kind", row.kind.toString()).put("clips", clips))
         }
         return JSONObject()
             .put("name", view?.name ?: "")
             .put("width", view?.width ?: 0).put("height", view?.height ?: 0)
-            .put("duration_seconds", (view?.duration_us ?: 0) / 1_000_000.0)
-            .put("playhead_seconds", vm.playhead / 1_000_000.0)
+            .put("duration_seconds", (view?.durationUs ?: 0L).toDouble() / 1_000_000.0)
+            .put("playhead_seconds", vm.playhead.toDouble() / 1_000_000.0)
             .put("rows", rows)
     }
 
@@ -117,8 +118,8 @@ fun AiPanel(vm: EditorViewModel) {
             .put("fontWeight", 700)
             .put("color", "#ffffff")
             .put("shadow", false)
-        val at = (p.atSeconds * 1_000_000L).coerceAtLeast(0L)
-        val duration = (p.durationSeconds * 1_000_000L).coerceIn(100_000L, 60_000_000L)
+        val at = (p.atSeconds * 1_000_000.0).toLong().coerceAtLeast(0L)
+        val duration = (p.durationSeconds * 1_000_000.0).toLong().coerceIn(100_000L, 60_000_000L)
         vm.addTextAt(at, style, duration)
         proposal = null
         prompt = ""
