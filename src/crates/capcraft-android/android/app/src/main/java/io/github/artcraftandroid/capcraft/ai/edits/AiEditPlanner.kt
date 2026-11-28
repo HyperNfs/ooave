@@ -179,7 +179,7 @@ object AiEditPlanner {
 
     private fun Double?.isFiniteOrNull(): Boolean = this != null && isFinite()
 
-    private fun ClipInfo.label(): String = id + if (name.isBlank()) "" else " ($name)"
+    internal fun ClipInfo.label(): String = id + if (name.isBlank()) "" else " ($name)"
 
     sealed interface Selection {
         data class Found(val clip: ClipInfo) : Selection

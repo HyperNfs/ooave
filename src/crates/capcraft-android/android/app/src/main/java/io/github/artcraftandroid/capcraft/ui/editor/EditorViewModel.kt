@@ -15,6 +15,7 @@ import io.github.artcraftandroid.capcraft.core.MobileSession
 import io.github.artcraftandroid.capcraft.core.RowKind
 import io.github.artcraftandroid.capcraft.core.RowView
 import io.github.artcraftandroid.capcraft.core.TimelineView
+import io.github.artcraftandroid.capcraft.ai.edits.EditorActionRegistry
 import io.github.artcraftandroid.capcraft.core.clearPlayback
 import io.github.artcraftandroid.capcraft.core.isPlaying
 import io.github.artcraftandroid.capcraft.core.pause
@@ -821,6 +822,48 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             patch.keys().forEach { json.put(it, patch.get(it)) }
             command(json)
         }
+    }
+
+    /** Current timeline as registry context, including multi-selection and playhead. */
+    fun editorContext(): EditorActionRegistry.Context {
+        val view = timeline
+        return EditorActionRegistry.Context(
+            clips = view?.rows?.flatMap { row -> row.clips.map { c ->
+                val json = runCatching { JSONObject(c.json) }.getOrNull()
+                io.github.artcraftandroid.capcraft.ai.edits.AiEditPlanner.ClipInfo(
+                    id = c.id, name = c.name, text = c.text, kind = c.kind.toString(),
+                    trackId = c.trackId, startSeconds = c.startUs.toDouble() / 1_000_000.0,
+                    durationSeconds = c.durationUs.toDouble() / 1_000_000.0,
+                    offsetX = json?.optDouble("offsetX", 0.0) ?: 0.0,
+                    offsetY = json?.optDouble("offsetY", 0.0) ?: 0.0,
+                    scale = json?.optDouble("scale", 1.0) ?: 1.0,
+                    rotation = json?.optDouble("rotation", 0.0) ?: 0.0,
+                )
+            } }.orEmpty(),
+            tracks = view?.rows?.mapIndexed { index, row ->
+                io.github.artcraftandroid.capcraft.ai.edits.AiEditPlanner.TrackInfo(row.trackId, row.kind.toString(), index)
+            }.orEmpty(),
+            selectedId = selected,
+            selectedIds = chosen.orEmpty().toList(),
+            playheadSeconds = playhead.toDouble() / 1_000_000.0,
+        )
+    }
+
+    /** Validates AI/MCP actions and applies only native commands through one undo step. */
+    fun runEditorActions(calls: JSONArray, onResult: (EditorActionRegistry.Result) -> Unit) {
+        val result = EditorActionRegistry.executeBatch(calls, editorContext())
+        if (!result.ok || result.commands.isEmpty()) {
+            onResult(result)
+            return
+        }
+        var selection: String? = null
+        for (i in 0 until calls.length()) {
+            val call = calls.optJSONObject(i) ?: continue
+            selection = EditorActionRegistry.selectionOf(call.optString("action"), call.optJSONObject("arguments") ?: JSONObject()) ?: selection
+        }
+        val payload = JSONArray().also { array -> result.commands.forEach { array.put(it) } }.toString()
+        edit(select = { v -> selection ?: v.createdId.ifEmpty { null } }) { applyBatch(payload) }
+        onResult(result)
     }
 
     /** Adds a filter or effect layer at the playhead and selects it. */

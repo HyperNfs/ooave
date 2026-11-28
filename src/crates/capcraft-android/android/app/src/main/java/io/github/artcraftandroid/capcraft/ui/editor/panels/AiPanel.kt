@@ -29,10 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import io.github.artcraftandroid.capcraft.ai.edits.AiEdit
-import io.github.artcraftandroid.capcraft.ai.edits.AiEditPlanner
-import io.github.artcraftandroid.capcraft.ai.providers.OpenAiCompatibleProvider
-import io.github.artcraftandroid.capcraft.settings.AiProviderConfig
+import io.github.artcraftandroid.capcraft.ai.edits.EditorActionRegistry
 import io.github.artcraftandroid.capcraft.settings.AiProviderRepository
 import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
@@ -43,49 +40,17 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Provider-independent AI sheet. The provider is any OpenAI-compatible chat endpoint. */
+/** Provider-independent AI sheet. Every edit goes through the editor action registry. */
 @Composable
 fun AiPanel(vm: EditorViewModel) {
     val context = LocalContext.current
     val provider = remember { AiProviderRepository(context).active() }
     var prompt by remember { mutableStateOf("") }
-    var proposal by remember { mutableStateOf<AiEdit?>(null) }
+    var proposal by remember { mutableStateOf<EditorActionRegistry.Result?>(null) }
+    var pendingCall by remember { mutableStateOf<JSONObject?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-
-    fun plannerContext(): AiEditPlanner.Context {
-        val view = vm.timeline
-        val clips = mutableListOf<AiEditPlanner.ClipInfo>()
-        val tracks = mutableListOf<AiEditPlanner.TrackInfo>()
-        view?.rows?.forEachIndexed { index, row ->
-            tracks.add(AiEditPlanner.TrackInfo(row.trackId, row.kind.toString(), index))
-            row.clips.forEach { c ->
-                val json = runCatching { JSONObject(c.json) }.getOrNull()
-                clips.add(
-                    AiEditPlanner.ClipInfo(
-                        id = c.id,
-                        name = c.name,
-                        text = c.text,
-                        kind = c.kind,
-                        trackId = c.trackId,
-                        startSeconds = c.startUs.toDouble() / 1_000_000.0,
-                        durationSeconds = c.durationUs.toDouble() / 1_000_000.0,
-                        offsetX = json?.optDouble("offsetX", 0.0) ?: 0.0,
-                        offsetY = json?.optDouble("offsetY", 0.0) ?: 0.0,
-                        scale = json?.optDouble("scale", 1.0) ?: 1.0,
-                        rotation = json?.optDouble("rotation", 0.0) ?: 0.0,
-                    ),
-                )
-            }
-        }
-        return AiEditPlanner.Context(
-            clips = clips,
-            tracks = tracks,
-            selectedId = vm.selected,
-            selectedIds = vm.chosen.orEmpty().toList(),
-        )
-    }
 
     fun snapshot(): JSONObject {
         val view = vm.timeline
@@ -95,7 +60,7 @@ fun AiPanel(vm: EditorViewModel) {
             row.clips.forEach { c ->
                 clips.put(
                     JSONObject()
-                        .put("id", c.id).put("track_id", c.trackId).put("kind", c.kind)
+                        .put("id", c.id).put("track_id", c.trackId).put("kind", c.kind.toString())
                         .put("name", c.name).put("text", c.text)
                         .put("start_seconds", c.startUs.toDouble() / 1_000_000.0)
                         .put("duration_seconds", c.durationUs.toDouble() / 1_000_000.0),
@@ -109,6 +74,8 @@ fun AiPanel(vm: EditorViewModel) {
             .put("duration_seconds", (view?.durationUs ?: 0L).toDouble() / 1_000_000.0)
             .put("playhead_seconds", vm.playhead.toDouble() / 1_000_000.0)
             .put("selected_id", vm.selected ?: JSONObject.NULL)
+            .put("selected_ids", JSONArray(vm.chosen.orEmpty()))
+            .put("actions", JSONArray(EditorActionRegistry.actions))
             .put("rows", rows)
     }
 
@@ -117,6 +84,7 @@ fun AiPanel(vm: EditorViewModel) {
         if (words.isEmpty() || busy) return
         error = null
         proposal = null
+        pendingCall = null
         busy = true
         val config = provider
         if (config == null) {
@@ -124,48 +92,41 @@ fun AiPanel(vm: EditorViewModel) {
             busy = false
             return
         }
-        val timeline = snapshot()
-        val planner = plannerContext()
+        val request = JSONObject()
+            .put("timeline", snapshot())
+            .put("request", words)
+            .toString()
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val raw = OpenAiCompatibleProvider.chat(config, systemPrompt(), "Timeline:\n${timeline}\n\nRequest: $words")
-                    parseEdit(raw, planner)
+                    val raw = io.github.artcraftandroid.capcraft.ai.providers.OpenAiCompatibleProvider.chat(
+                        config, systemPrompt(), request,
+                    )
+                    val call = parseActionCall(raw)
+                    val validated = EditorActionRegistry.executeBatch(JSONArray().put(call), vm.editorContext())
+                    call to validated
                 }
             }
             busy = false
-            result.onSuccess { proposal = it }.onFailure { error = it.message ?: "AI request failed" }
+            result.onSuccess { (call, validated) ->
+                pendingCall = call
+                proposal = validated
+            }.onFailure { error = it.message ?: "AI request failed" }
         }
     }
 
     fun apply() {
-        val edit = proposal ?: return
-        when (edit) {
-            is AiEdit.Clarification -> return
-            is AiEdit.AddText -> {
-                val style = JSONObject()
-                    .put("content", edit.text)
-                    .put("fontFamily", "Inter")
-                    .put("fontSize", 0.06)
-                    .put("fontWeight", 700)
-                    .put("color", "#ffffff")
-                    .put("shadow", false)
-                val at = (edit.atSeconds * 1_000_000.0).toLong().coerceAtLeast(0L)
-                val duration = (edit.durationSeconds * 1_000_000.0).toLong().coerceIn(100_000L, 60_000_000L)
-                vm.addTextAt(at, style, duration)
+        val call = pendingCall ?: return
+        vm.runEditorActions(JSONArray().put(call)) { applied ->
+            if (applied.ok) {
+                vm.message = "Applied AI edit"
+            } else {
+                error = applied.error
             }
-            is AiEdit.MoveClips -> vm.moveClips(edit.moves.map { it.clipId to (it.startSeconds * 1_000_000.0).toLong() }, edit.moves.firstOrNull()?.trackId)
-            is AiEdit.SetClipTransform -> vm.setClipTransform(
-                edit.clipId,
-                edit.scale,
-                edit.offsetX,
-                edit.offsetY,
-                edit.rotation,
-            )
         }
         proposal = null
+        pendingCall = null
         prompt = ""
-        vm.message = "Applied AI edit"
     }
 
     PanelFrame("AI assistant", vm, tall = true) {
@@ -214,20 +175,18 @@ fun AiPanel(vm: EditorViewModel) {
             }
             proposal?.let { edit ->
                 Spacer(Modifier.height(14.dp))
-                Text(if (edit is AiEdit.Clarification) "Need clarification" else "Proposed edit", style = Type.BodyStrong)
+                Text("Proposed edit", style = Type.BodyStrong)
                 Spacer(Modifier.height(6.dp))
-                Text(edit.describe(), style = Type.Body)
+                Text(edit.feedback, style = Type.Body)
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Card)
-                        .clickable { proposal = null }, contentAlignment = Alignment.Center) {
+                        .clickable { proposal = null; pendingCall = null }, contentAlignment = Alignment.Center) {
                         Text("Discard", style = Type.BodyStrong)
                     }
-                    if (edit !is AiEdit.Clarification) {
-                        Box(Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Accent)
-                            .clickable { apply() }, contentAlignment = Alignment.Center) {
-                            Text("Apply", style = Type.BodyStrong.copy(color = Palette.OnAccent))
-                        }
+                    Box(Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Accent)
+                        .clickable { apply() }, contentAlignment = Alignment.Center) {
+                        Text("Apply", style = Type.BodyStrong.copy(color = Palette.OnAccent))
                     }
                 }
             }
@@ -236,84 +195,54 @@ fun AiPanel(vm: EditorViewModel) {
 }
 
 private fun systemPrompt(): String = """
-    You edit a native video timeline. You cannot see frames or hear audio.
-    The timeline JSON is supplied with each request. Reply with ONLY one JSON object, no markdown.
-    Tools:
-    {"tool":"add_text","text":"...","at_seconds":5,"duration_seconds":3}
-    {"tool":"move_clips","clips":["c3"],"delta_seconds":5}
-    {"tool":"move_clips","clips":["c3"],"start_seconds":5,"track":"above"}
-    {"tool":"move_clips","clips":["c3","c4"],"delta_seconds":-2}
-    {"tool":"move_clips","clips":["c3"],"before":"c7"}
-    {"tool":"set_clip_transform","reference":"c3","center":true,"scale":0.5}
-    {"tool":"set_clip_transform","reference":"this","delta_y":-0.15}
-    {"tool":"set_clip_transform","reference":"this","offset_x":-0.4,"offset_y":0,"rotation":0}
-    Use clip id, name, or visible text as a reference. Use "this" or "selected" for the selected clip.
-    Positive delta_y moves down; negative moves up. Offsets are frame fractions (-1 to 1 is on-screen).
-    Use delta_seconds for “later” (positive) and “earlier” (negative).
-    Track can be "above", "below", a track id, or a track kind.
-    If the request is ambiguous, reply {"tool":"clarify","question":"..."}.
+    You are an editor AI for CapCraft. You can see a JSON summary of the editable timeline.
+    You cannot see frames or hear audio. Never invent visual details.
+    Reply with ONLY a JSON call: {"action":"NAME","arguments":{...}}.
+    Available actions:
+    inspect_timeline {}
+    select_clip {"clip_id":"c3"}
+    add_text {"text":"TARGET ACQUIRED","at_seconds":5,"duration_seconds":3,"color":"#ffffff"}
+    add_shape {"shape":"rect|circle|triangle|line|star","start_seconds":5,"duration_seconds":3,"color":"#ffffff"}
+    move_clips {"clips":["c3"],"delta_seconds":5}
+    move_clips {"clips":["c3"],"start_seconds":5,"track":"above"}
+    move_clips {"clips":["c3"],"before":"c7"}
+    set_clip_transform {"clip_id":"c3","center":true,"scale":0.5}
+    set_clip_transform {"clip_id":"c3","delta_y":-0.15}
+    set_clip_transform {"clip_id":"c3","offset_x":-0.4,"offset_y":0,"rotation":0}
+    trim_clip {"clip_id":"c3","edge":"start|end","delta_seconds":0.5}
+    split_clips {"clips":["c3"],"at_seconds":5}
+    remove_clips {"clips":["c3"],"ripple":false}
+    add_track {}
+    move_track {"track_id":"t2","index":2}
+    remove_track {"track_id":"t2"}
+    set_track_flag {"track_id":"t2","flag":"visible|muted","value":false}
+    set_volume {"clip_id":"c3","volume":0.8}
+    set_fade {"clip_id":"c3","edge":"in|out","seconds":0.3}
+    References may be ids, names, visible text, "this" or "selected". "above"/"below" moves between tracks.
+    Positive delta_y moves down; negative moves up. Offsets are frame fractions.
+    If ambiguous, ask with {"action":"select_clip","arguments":{"clip_id":"..."}} only when a single clip is truly clear; otherwise use inspect_timeline first.
 """.trimIndent()
 
-private fun parseEdit(raw: String, context: AiEditPlanner.Context): AiEdit {
-    val root = JSONObject(raw)
-    if (root.has("arguments")) return parseEdit(root.getJSONObject("arguments"), context, root.optString("tool"))
-    return parseEdit(root, context, root.optString("tool"))
-}
-
-private fun parseEdit(args: JSONObject, context: AiEditPlanner.Context, toolName: String): AiEdit {
-    when (toolName) {
-        "add_text" -> {
-            val text = args.optString("text").trim()
-            require(text.isNotEmpty()) { "AI did not supply text" }
-            require(text.length <= 120) { "AI text is too long" }
-            val at = args.optDouble("at_seconds", 0.0)
-            val duration = args.optDouble("duration_seconds", 3.0)
-            require(at.isFinite() && at >= 0.0) { "Invalid start time" }
-            require(duration.isFinite() && duration in 0.1..60.0) { "Invalid duration" }
-            return AiEdit.AddText(text, at, duration)
-        }
-        "move_clips" -> {
-            val refs = args.optJSONArray("clips")?.stringList().orEmpty().ifEmpty { listOf("selected") }
-            val result = AiEditPlanner.planMove(
-                context = context,
-                references = refs,
-                startSeconds = args.optionalDouble("start_seconds"),
-                deltaSeconds = args.optionalDouble("delta_seconds"),
-                trackReference = args.optionalString("track"),
-                beforeReference = args.optionalString("before"),
-                afterReference = args.optionalString("after"),
-            )
-            return when (result) {
-                is AiEditPlanner.Result.Edit -> result.edit
-                is AiEditPlanner.Result.NeedClarification -> AiEdit.Clarification(result.question)
-            }
-        }
-        "set_clip_transform" -> {
-            val result = AiEditPlanner.planTransform(
-                context = context,
-                reference = args.optionalString("reference") ?: "selected",
-                center = args.optBoolean("center", false),
-                offsetX = args.optionalDouble("offset_x"),
-                offsetY = args.optionalDouble("offset_y"),
-                scale = args.optionalDouble("scale"),
-                rotation = args.optionalDouble("rotation"),
-                deltaX = args.optionalDouble("delta_x"),
-                deltaY = args.optionalDouble("delta_y"),
-                deltaScale = args.optionalDouble("delta_scale"),
-                deltaRotation = args.optionalDouble("delta_rotation"),
-            )
-            return when (result) {
-                is AiEditPlanner.Result.Edit -> result.edit
-                is AiEditPlanner.Result.NeedClarification -> AiEdit.Clarification(result.question)
-            }
-        }
-        "clarify" -> return AiEdit.Clarification(args.optString("question").ifBlank { "Which element do you mean?" })
-        else -> throw IllegalStateException("Unsupported AI tool: ${toolName.ifEmpty { "none" }}")
+/** Converts model output into one registry call, accepting a few harmless wrapper shapes. */
+private fun parseActionCall(raw: String): JSONObject {
+    var text = raw.trim()
+    if (text.startsWith("```")) {
+        text = text.removePrefix("```json").removePrefix("```").substringBeforeLast("```").trim()
     }
+    val root = JSONObject(text)
+    val action = root.optString("action").ifBlank { root.optString("tool") }
+    if (action.equals("clarify", true)) {
+        throw IllegalArgumentException(root.optString("question").ifBlank { "Which element do you mean?" })
+    }
+    require(action.isNotBlank()) { "AI did not name an action" }
+    val args = root.optJSONObject("arguments") ?: root.optJSONObject("args") ?: JSONObject(root.toString()).apply {
+        remove("action"); remove("tool"); remove("args"); remove("arguments"); remove("question")
+    }
+    return JSONObject().put("action", normalizeAction(action)).put("arguments", args)
 }
 
-private fun JSONObject.optionalString(name: String): String? = if (has(name) && !isNull(name)) optString(name).takeIf { it.isNotBlank() } else null
-
-private fun JSONObject.optionalDouble(name: String): Double? = if (has(name) && !isNull(name)) optString(name).toDoubleOrNull() else null
-
-private fun JSONArray.stringList(): List<String> = (0 until length()).mapNotNull { optString(it).takeIf { value -> value.isNotBlank() } }
+private fun normalizeAction(name: String): String = when (name.lowercase()) {
+    "add_text" -> "add_text"
+    "set_clip_transform" -> "set_clip_transform"
+    else -> name.lowercase()
+}
