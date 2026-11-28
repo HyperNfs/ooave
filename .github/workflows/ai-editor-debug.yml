@@ -24,6 +24,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.CAPCRAFT_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "::error::CAPCRAFT_KEYSTORE_BASE64 is required for install-compatible debug builds"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ooave-signing.jks"
+          echo "CAPCRAFT_KEYSTORE=$RUNNER_TEMP/ooave-signing.jks" >>"$GITHUB_ENV"
+
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -86,19 +98,38 @@ jobs:
 
       - name: Verify debug APK
         run: |
+          set -euo pipefail
           test -s dist/app-debug.apk
           unzip -t dist/app-debug.apk >/dev/null
-          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
+          build_tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)"
+          apksigner="$build_tools/apksigner"
+          aapt="$build_tools/aapt2"
           "$apksigner" verify --print-certs dist/app-debug.apk
+          package_name="$("$aapt" dump badging dist/app-debug.apk | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+          version_code="$("$aapt" dump badging dist/app-debug.apk | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")"
+          version_name="$("$aapt" dump badging dist/app-debug.apk | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")"
+          cert_digest="$("$apksigner" verify --print-certs dist/app-debug.apk | sed -n "s/.*Certificate digest: //p" | head -n 1 | tr 'A-F' 'a-f' | tr -d ' ')"
+          test "$package_name" = "io.github.artcraftandroid.capcraft.debug"
+          test -n "$version_code"
+          test -n "$version_name"
+          if [ -n "${CAPCRAFT_KEYSTORE:-}" ]; then
+            test -n "$cert_digest"
+            printf '%s\n' "$cert_digest" > dist/app-debug.cert.sha256
+          fi
           {
             echo "### AI editor debug APK"
             echo
             echo "- Built with \`assembleDebug\` for \`arm64-v8a\`."
+            echo "- Package: \`$package_name\`"
+            echo "- Version: \`$version_name\` (\`$version_code\`)"
+            echo "- Signer: \`${cert_digest:-unsigned}\`"
             echo "- \`app-debug.apk\` is attached as an Actions artifact."
           } >>"$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7
         with:
           name: app-debug
-          path: dist/app-debug.apk
+          path: |
+            dist/app-debug.apk
+            dist/app-debug.cert.sha256
           if-no-files-found: error

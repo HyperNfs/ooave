@@ -262,6 +262,14 @@ android {
     }
 
     signingConfigs {
+        getByName("debug") {
+            if (releaseKeystore != null) {
+                storeFile = file(releaseKeystore)
+                storePassword = providers.environmentVariable("CAPCRAFT_KEYSTORE_PASSWORD").orNull
+                keyAlias = providers.environmentVariable("CAPCRAFT_KEY_ALIAS").orNull
+                keyPassword = providers.environmentVariable("CAPCRAFT_KEY_PASSWORD").orNull
+            }
+        }
         if (releaseKeystore != null) {
             create("release") {
                 storeFile = file(releaseKeystore)
@@ -275,6 +283,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            signingConfig = signingConfigs.getByName("debug")
         }
         release {
             isMinifyEnabled = true
