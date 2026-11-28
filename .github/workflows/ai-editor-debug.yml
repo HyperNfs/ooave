@@ -27,14 +27,24 @@ jobs:
       - name: Signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.CAPCRAFT_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.CAPCRAFT_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.CAPCRAFT_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CAPCRAFT_KEY_ALIAS }}
         run: |
           set -euo pipefail
-          if [ -z "${KEYSTORE_BASE64:-}" ]; then
-            echo "::error::CAPCRAFT_KEYSTORE_BASE64 is required for install-compatible debug builds"
-            exit 1
-          fi
+          for value in "$KEYSTORE_BASE64" "$STORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS"; do
+            if [ -z "$value" ]; then
+              echo "::error::Persistent signing secrets are required for install-compatible debug builds"
+              exit 1
+            fi
+          done
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ooave-signing.jks"
-          echo "CAPCRAFT_KEYSTORE=$RUNNER_TEMP/ooave-signing.jks" >>"$GITHUB_ENV"
+          {
+            echo "CAPCRAFT_KEYSTORE=$RUNNER_TEMP/ooave-signing.jks"
+            echo "CAPCRAFT_KEYSTORE_PASSWORD=$STORE_PASSWORD"
+            echo "CAPCRAFT_KEY_PASSWORD=$KEY_PASSWORD"
+            echo "CAPCRAFT_KEY_ALIAS=$KEY_ALIAS"
+          } >>"$GITHUB_ENV"
 
       - uses: actions/setup-java@v6
         with:
