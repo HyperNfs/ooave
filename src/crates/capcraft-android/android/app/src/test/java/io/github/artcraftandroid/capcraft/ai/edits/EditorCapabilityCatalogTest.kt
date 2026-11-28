@@ -56,7 +56,8 @@ class EditorCapabilityCatalogTest {
 
     @Test
     fun effectsOverlaysAndBatchUseNativeCommands() {
-        assertTrue(EditorActionRegistry.execute("add_video_effect", JSONObject().put("clip_id", "c1").put("effect_id", "capcraft.glitch"), context).ok)
+        val addEffect = EditorActionRegistry.execute("add_video_effect", JSONObject().put("clip_id", "c1").put("effect_id", "capcraft.glitch"), context)
+        assertTrue(addEffect.error, addEffect.ok)
         assertTrue(EditorActionRegistry.execute("add_flash", JSONObject().put("color", "#ff0000").put("at_seconds", 5.2), context).ok)
         val batch = JSONArray()
             .put(JSONObject().put("action", "add_flash").put("arguments", JSONObject().put("color", "#ff0000")))
