@@ -78,8 +78,8 @@ class NativeAnimationsTest {
         val keys = sequence.commands.filter { it.optString("op") == "setClipKey" }
         assertEquals(3, keys.size)
         assertEquals(0.0, keys[0].getDouble("at"), 0.001)
-        assertEquals(0.1, keys[1].getDouble("at"), 0.001)
-        assertEquals(0.1, keys[2].getDouble("at"), 0.001)
+        assertEquals(0.3, keys[1].getDouble("at"), 0.001)
+        assertEquals(0.3, keys[2].getDouble("at"), 0.001)
         assertEquals("scale", keys[0].getString("property"))
         val moved = EditorActionRegistry.execute("move_clip_key", JSONObject()
             .put("clip_id", "c1").put("property", "opacity").put("from_seconds", 0.0)

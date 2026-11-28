@@ -678,7 +678,7 @@ object EditorActionRegistry {
         val entry = effectEntry(args, chain)
         val id = args.optionalString("effect_id")
         val item = chain.getJSONObject(entry)
-        val params = JSONObject(item.optJSONObject("params").toString())
+        val params = JSONObject(item.optJSONObject("params")?.toString() ?: "{}")
         params.put(args.optionalString("param") ?: args.optionalString("key") ?: throw IllegalArgumentException("key is required"), args.number("value", 0.0))
         item.put("params", params); chain.put(entry, item)
         return patchChain(clip.id, key, chain, "Sets an effect parameter on ${clip.id}.")
