@@ -133,6 +133,7 @@ jobs:
             echo "- Package: \`$package_name\`"
             echo "- Version: \`$version_name\` (\`$version_code\`)"
             echo "- Signer: \`${cert_digest:-unsigned}\`"
+          echo "- APK SHA-256: \`$(sha256sum dist/app-debug.apk | cut -d' ' -f1)\`"
             echo "- \`app-debug.apk\` is attached as an Actions artifact."
           } >>"$GITHUB_STEP_SUMMARY"
 
