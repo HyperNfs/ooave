@@ -571,8 +571,8 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                     }
                 }
                 rows.forEachIndexed { index, row ->
-                    // the selected clip last, so its handles lie over its neighbours
-                    row.clips.sortedBy { it.id == vm.selected }.forEach { clip ->
+                    // Draw the selected clip last, without sorting/allocating on every frame.
+                    selectedLast(row.clips, vm.selected) { it.id }.forEach { clip ->
                         var r = layout.clipRect(index, clip)
                         val t = trim
                         if (t != null && t.first == clip.id) {

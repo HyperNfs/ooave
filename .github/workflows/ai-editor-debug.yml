@@ -68,6 +68,13 @@ jobs:
           workspaces: src
           key: ai-editor-debug
 
+      - name: Run JVM unit tests
+        run: |
+          cd src
+          eval "$(scripts/mobile-env.sh aarch64-linux-android)"
+          cd crates/capcraft-android/android
+          ./gradlew testDebugUnitTest --no-daemon
+
       - name: Build debug APK
         run: |
           cd src

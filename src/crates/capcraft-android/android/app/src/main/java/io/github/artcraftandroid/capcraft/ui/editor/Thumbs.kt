@@ -57,7 +57,7 @@ object Thumbs {
 
     /** [buckets] peaks of [path] between two source times, 0..1. */
     fun wave(path: String, project: String, fromUs: Long, toUs: Long, buckets: Int): FloatArray? {
-        val key = "w|$path|$fromUs|$toUs|$buckets"
+        val key = ThumbsCacheKeys.wave(path, project, fromUs, toUs, buckets)
         waves.get(key)?.let { return it }
         if (pending.add(key)) {
             scope.launch {
