@@ -9,6 +9,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NativeAnimationsTest {
+    init {
+        EditorActionRegistry.packagesOverride = { kind ->
+            if (kind == "effect") listOf(EditorActionRegistry.Package(
+                id = "test.effect", name = "Test Effect", kind = "effect", category = "Motion",
+                shelves = listOf("Adjust"), intensity = 1.0,
+                params = listOf(EditorActionRegistry.Param("amount", "Amount", 0.0, 1.0, 0.5, 0.01, "")),
+            )) else emptyList()
+        }
+    }
+
     private val clip = JSONObject().put("scale", 1.0).put("offsetX", 0.0).put("offsetY", 0.0)
         .put("rotation", 0.0).put("opacity", 1.0)
     private val text = AiEditPlanner.ClipInfo("c1", "Title", "HELLO", "text", "t1", 0.0, 3.0)
@@ -95,7 +105,7 @@ class NativeAnimationsTest {
         val available = EditorActionRegistry.execute("list_effect_packages", JSONObject().put("kind", "effect"), context())
         assertTrue(available.error, available.ok)
         val listed = JSONArray(available.feedback)
-        assertTrue(listed.length() > 100)
+        assertTrue(listed.length() > 0)
         val chosen = (0 until listed.length()).map { listed.getJSONObject(it) }
             .first { it.getJSONArray("params").length() > 0 }
         val added = EditorActionRegistry.execute("add_video_effect", JSONObject()

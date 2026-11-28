@@ -37,6 +37,17 @@ object EditorActionRegistry {
 
     val actions: List<String> = EditorCapabilityCatalog.actions
 
+    /** JVM unit tests have no loaded JNI library; inject package metadata there. */
+    internal data class Param(val key: String, val label: String, val min: Double, val max: Double, val default: Double, val step: Double, val unit: String)
+    internal data class Package(val id: String, val name: String, val kind: String, val category: String,
+        val shelves: List<String>, val intensity: Double, val params: List<Param>)
+    internal var packagesOverride: ((String) -> List<Package>)? = null
+
+    private fun nativePackages(kind: String): List<Package> = packagesOverride?.invoke(kind) ?: packages(kind).map { p ->
+        Package(p.id, p.name, p.kind, p.category, p.shelves, p.intensity,
+            p.params.map { Param(it.key, it.label, it.min, it.max, it.default, it.step, it.unit) })
+    }
+
     fun execute(action: String, args: JSONObject, context: Context): Result = try {
         when (action) {
             "list_capabilities" -> Result(true, feedback = EditorCapabilityCatalog.catalogueJson().toString())
@@ -251,7 +262,7 @@ object EditorActionRegistry {
             "kind must be effect|filter|audio|transition|generator"
         }
         val out = JSONArray()
-        for (p in packages(kind)) {
+        for (p in nativePackages(kind)) {
             val params = JSONArray()
             for (param in p.params) params.put(JSONObject().put("key", param.key).put("label", param.label)
                 .put("min", param.min).put("max", param.max).put("default", param.default)
@@ -644,7 +655,7 @@ object EditorActionRegistry {
         require(key in setOf("filters", "videoEffects")) { "chain must be filters or videoEffects" }
         val chain = chain(args, context, clip, key)
         val params = args.optJSONObject("params") ?: JSONObject()
-        val packageItem = packages(if (key == "filters") "audio" else "effect").firstOrNull { it.id == id }
+        val packageItem = nativePackages(if (key == "filters") "audio" else "effect").firstOrNull { it.id == id }
         if (packageItem != null) {
             for (param in packageItem.params) {
                 if (!params.has(param.key)) params.put(param.key, param.default)
@@ -687,7 +698,7 @@ object EditorActionRegistry {
         val params = JSONObject(item.optJSONObject("params")?.toString() ?: "{}")
         val param = args.optionalString("param") ?: args.optionalString("key") ?: throw IllegalArgumentException("key is required")
         val value = args.number("value", 0.0)
-        val packageItem = packages(if (key == "filters") "audio" else "effect").firstOrNull { it.id == item.optString("id") }
+        val packageItem = nativePackages(if (key == "filters") "audio" else "effect").firstOrNull { it.id == item.optString("id") }
         packageItem?.params?.firstOrNull { it.key == param }?.let {
             require(value in it.min..it.max) { "$param must be ${it.min}..${it.max}" }
         }
