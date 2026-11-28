@@ -40,7 +40,7 @@ object EditorActionRegistry {
     /** JVM unit tests have no loaded JNI library; inject package metadata there. */
     internal data class Param(val key: String, val label: String, val min: Double, val max: Double, val default: Double, val step: Double, val unit: String)
     internal data class Package(val id: String, val name: String, val kind: String, val category: String,
-        val shelves: List<String>, val intensity: Double, val params: List<Param>)
+        val shelves: List<String>, val intensity: String, val params: List<Param>)
     internal var packagesOverride: ((String) -> List<Package>)? = null
 
     private fun nativePackages(kind: String): List<Package> = packagesOverride?.invoke(kind) ?: packages(kind).map { p ->

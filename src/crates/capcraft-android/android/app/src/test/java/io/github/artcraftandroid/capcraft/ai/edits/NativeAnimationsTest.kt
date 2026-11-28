@@ -13,7 +13,7 @@ class NativeAnimationsTest {
         EditorActionRegistry.packagesOverride = { kind ->
             if (kind == "effect") listOf(EditorActionRegistry.Package(
                 id = "test.effect", name = "Test Effect", kind = "effect", category = "Motion",
-                shelves = listOf("Adjust"), intensity = 1.0,
+                shelves = listOf("Adjust"), intensity = "amount",
                 params = listOf(EditorActionRegistry.Param("amount", "Amount", 0.0, 1.0, 0.5, 0.01, "")),
             )) else emptyList()
         }
