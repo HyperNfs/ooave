@@ -385,4 +385,5 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.jna) { artifact { type = "aar" } }
     testImplementation(libs.junit)
+    testImplementation(libs.json)
 }
