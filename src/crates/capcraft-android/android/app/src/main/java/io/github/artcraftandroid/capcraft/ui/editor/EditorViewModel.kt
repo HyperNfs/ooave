@@ -791,6 +791,38 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         edit(select = { v -> v.createdId.ifEmpty { null }?.also(onCreated) }) { addText(atUs, durationUs, style.toString()) }
     }
 
+    /** Moves clips through the engine's validated MoveClips command (one undo step). */
+    fun moveClips(moves: List<Pair<String, Long>>, trackId: String? = null) {
+        if (moves.isEmpty()) return
+        val array = JSONArray()
+        moves.forEach { (id, startUs) ->
+            val move = JSONObject().put("clipId", id).put("start", startUs.toDouble() / 1_000_000.0)
+            if (trackId != null) move.put("trackId", trackId) else move.put("trackId", clip(id)?.trackId.orEmpty())
+            array.put(move)
+        }
+        command(JSONObject().put("op", "moveClips").put("moves", array))
+    }
+
+    /** Repositions an existing clip through the engine's validated SetClipTransform command. */
+    fun setClipTransform(
+        clipId: String,
+        scale: Double? = null,
+        offsetX: Double? = null,
+        offsetY: Double? = null,
+        rotation: Double? = null,
+    ) {
+        val patch = JSONObject()
+        scale?.let { patch.put("scale", it) }
+        offsetX?.let { patch.put("offsetX", it) }
+        offsetY?.let { patch.put("offsetY", it) }
+        rotation?.let { patch.put("rotation", it) }
+        if (patch.length() > 0) {
+            val json = JSONObject().put("op", "setClipTransform").put("clipId", clipId)
+            patch.keys().forEach { json.put(it, patch.get(it)) }
+            command(json)
+        }
+    }
+
     /** Adds a filter or effect layer at the playhead and selects it. */
     fun addLayer(effectId: String, name: String, durationUs: Long = 3_000_000) {
         edit(select = { it.createdId.ifEmpty { null } }) { addLayer(effectId, name, playhead, durationUs) }
