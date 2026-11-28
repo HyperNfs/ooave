@@ -108,7 +108,7 @@ object AiEditPlanner {
         }
 
         val moves = clips.map { clip ->
-            AiEdit.Move(
+            AiEdit.ClipMove(
                 clipId = clip.id,
                 startSeconds = starts.getValue(clip.id),
                 trackId = trackId,
@@ -184,8 +184,8 @@ object AiEditPlanner {
 
 sealed interface AiEdit {
     data class AddText(val text: String, val atSeconds: Double, val durationSeconds: Double) : AiEdit
-    data class Move(val clipId: String, val startSeconds: Double, val trackId: String? = null) : AiEdit
-    data class MoveClips(val moves: List<Move>) : AiEdit
+    data class MoveClips(val moves: List<ClipMove>) : AiEdit
+    data class ClipMove(val clipId: String, val startSeconds: Double, val trackId: String? = null)
     data class SetClipTransform(
         val clipId: String,
         val offsetX: Double? = null,
