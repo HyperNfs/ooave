@@ -1,5 +1,7 @@
 package io.github.artcraftandroid.capcraft.ai.edits
 
+import io.github.artcraftandroid.capcraft.core.packages
+import io.github.artcraftandroid.capcraft.engine.NativeAnimations
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -57,6 +59,11 @@ object EditorActionRegistry {
             "clear_effect_key" -> effectKeyCommand("clearEffectKey", args, context, withAt = true)
             "clear_effect_keys" -> effectKeyCommand("clearEffectKeys", args, context)
             "set_speed_ramp" -> setSpeedRamp(args, context)
+            "list_animations" -> listAnimations(args)
+            "set_clip_animation" -> setClipAnimation(args, context)
+            "set_animation_duration" -> setAnimationDuration(args, context)
+            "remove_clip_animation" -> removeClipAnimation(args, context)
+            "list_effect_packages" -> listEffectPackages(args)
             "set_video_effects" -> patchArray("videoEffects", args, context, "video effects", "effects")
             "set_audio_filters" -> patchArray("filters", args, context, "audio filters", "filters")
             "add_video_effect" -> addFilter(args, context, "videoEffects")
@@ -142,6 +149,116 @@ object EditorActionRegistry {
     private const val BEATS_KEY = "capcraftBeats"
 
     private fun cmd(op: String) = JSONObject().put("op", op)
+
+    private fun listAnimations(args: JSONObject): Result {
+        val all = NativeAnimations.catalogJson()
+        val part = args.optionalString("part")
+        if (part == null) return Result(true, feedback = all.toString())
+        val filtered = JSONArray()
+        for (i in 0 until all.length()) {
+            val a = all.getJSONObject(i)
+            if (a.optString("part") == part) filtered.put(a)
+        }
+        return Result(true, feedback = filtered.toString())
+    }
+
+    private fun animationParts(context: Context, args: JSONObject, clipId: String): Set<String> {
+        val part = args.optionalString("part")
+        if (part != null) return setOf(part)
+        val json = context.timelineExtra.optJSONObject(NativeAnimations.ANIMATIONS_KEY)?.optJSONObject(clipId)
+            ?: return setOf("combo")
+        return json.keys().asSequence().toSet()
+    }
+
+    private fun clipIdIsText(context: Context, clipId: String) =
+        context.clips.firstOrNull { it.id == clipId }?.kind?.equals("text", true) == true ||
+            context.clipJson[clipId]?.has("text") == true
+
+    private fun currentAnimations(context: Context): JSONObject =
+        context.timelineExtra.optJSONObject(NativeAnimations.ANIMATIONS_KEY) ?: JSONObject()
+
+    private fun setClipAnimation(args: JSONObject, context: Context): Result {
+        val clipId = resolve(args.optionalString("clip_id") ?: "selected", context).id
+        val part = args.optionalString("part") ?: throw IllegalArgumentException("part is required")
+        val name = args.optionalString("name") ?: throw IllegalArgumentException("name is required")
+        val isText = clipIdIsText(context, clipId)
+        val anim = NativeAnimations.find(part, name, isText)
+            ?: throw IllegalArgumentException("Unknown $part animation: $name")
+        val maxSeconds = (context.clips.firstOrNull { it.id == clipId }?.durationSeconds ?: 3.0).coerceAtLeast(0.1)
+        val default = when (part) {
+            "combo" -> maxSeconds
+            "loop" -> minOf(1.0, maxSeconds)
+            else -> minOf(0.5, maxSeconds)
+        }
+        val seconds = args.optionalDouble("duration_seconds") ?: default
+        require(seconds in 0.1..maxSeconds) { "duration_seconds must be 0.1..$maxSeconds" }
+        val chosen = NativeAnimations.Chosen(anim.name, seconds.toFloat())
+        val parts = mutableMapOf<String, NativeAnimations.Chosen?>("in" to null, "out" to null, "combo" to null, "loop" to null)
+        val current = currentAnimations(context).optJSONObject(clipId)
+        for (p in parts.keys) {
+            current?.optJSONObject(p)?.let { old ->
+                parts[p] = NativeAnimations.Chosen(old.optString("name"), old.optDouble("seconds", 0.5).toFloat())
+            }
+        }
+        parts[part] = chosen
+        if (part == "in" || part == "out") { parts["combo"] = null; parts["loop"] = null }
+        if (part == "combo" || part == "loop") { parts["in"] = null; parts["out"] = null }
+        val plan = NativeAnimations.plan(clipId, context.clipJson[clipId] ?: JSONObject(), currentAnimations(context), parts, maxSeconds, isText)
+        return Result(true, plan.commands, plan.feedback)
+    }
+
+    private fun setAnimationDuration(args: JSONObject, context: Context): Result {
+        val clipId = resolve(args.optionalString("clip_id") ?: "selected", context).id
+        val parts = animationParts(context, args, clipId)
+        if (parts.isEmpty()) return Result(false, error = "This clip has no applied animation")
+        val maxSeconds = (context.clips.firstOrNull { it.id == clipId }?.durationSeconds ?: 3.0).coerceAtLeast(0.1)
+        val seconds = args.number("duration_seconds", 0.5)
+        require(seconds in 0.1..maxSeconds) { "duration_seconds must be 0.1..$maxSeconds" }
+        val current = currentAnimations(context)
+        val mine = current.optJSONObject(clipId) ?: JSONObject()
+        val chosen = mutableMapOf<String, NativeAnimations.Chosen?>()
+        for (part in listOf("in", "out", "combo", "loop")) {
+            val old = mine.optJSONObject(part) ?: continue
+            chosen[part] = NativeAnimations.Chosen(old.optString("name"), seconds.toFloat())
+        }
+        for (part in parts) chosen[part]?.let { chosen[part] = it.copy(seconds = seconds) }
+        val plan = NativeAnimations.plan(clipId, context.clipJson[clipId] ?: JSONObject(), current, chosen, maxSeconds, clipIdIsText(context, clipId))
+        return Result(true, plan.commands, plan.feedback)
+    }
+
+    private fun removeClipAnimation(args: JSONObject, context: Context): Result {
+        val clipId = resolve(args.optionalString("clip_id") ?: "selected", context).id
+        val parts = animationParts(context, args, clipId)
+        val current = currentAnimations(context)
+        val mine = current.optJSONObject(clipId) ?: JSONObject()
+        for (part in parts) mine.remove(part)
+        if (mine.length() == 0) current.remove(clipId) else current.put(clipId, mine)
+        val commands = mutableListOf<JSONObject>()
+        for (property in listOf("opacity", "scale", "offsetX", "offsetY", "rotation")) {
+            commands += cmd("clearClipKeys").put("clipId", clipId).put("property", property)
+        }
+        commands += cmd("setTimelineExtra").put("key", NativeAnimations.ANIMATIONS_KEY)
+            .put("value", if (current.length() == 0) JSONObject.NULL else current)
+        return Result(true, commands, "Removed animation from $clipId.")
+    }
+
+    private fun listEffectPackages(args: JSONObject): Result {
+        val kind = (args.optionalString("kind") ?: "effect").lowercase()
+        require(kind in setOf("effect", "filter", "audio", "transition", "generator")) {
+            "kind must be effect|filter|audio|transition|generator"
+        }
+        val out = JSONArray()
+        for (p in packages(kind)) {
+            val params = JSONArray()
+            for (param in p.params) params.put(JSONObject().put("key", param.key).put("label", param.label)
+                .put("min", param.min).put("max", param.max).put("default", param.default)
+                .put("step", param.step).put("unit", param.unit))
+            out.put(JSONObject().put("id", p.id).put("name", p.name).put("kind", p.kind)
+                .put("category", p.category).put("shelves", p.shelves).put("intensity", p.intensity)
+                .put("params", params))
+        }
+        return Result(true, feedback = out.toString())
+    }
 
     private fun describeTimeline(context: Context): String {
         val clips = context.clips.joinToString(", ") { "${it.id} (${AiEditPlanner.run { it.label() }}) ${fmt(it.startSeconds)}s" }

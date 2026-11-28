@@ -64,8 +64,13 @@ object EditorCapabilityCatalog {
         cap("clear_effect_key", "keyframes", "Removes one effect-parameter key.", p("clip_id", "string"), p("effect_id", "string"), p("entry", "integer"), p("key", "string", true), p("at_seconds", "number", true), nativeOp = "clearEffectKey"),
         cap("clear_effect_keys", "keyframes", "Removes all keys from an effect parameter.", p("clip_id", "string"), p("effect_id", "string"), p("entry", "integer"), p("key", "string", true), nativeOp = "clearEffectKeys", destructive = true),
         cap("set_speed_ramp", "keyframes", "Creates or clears a speed curve.", p("clip_id", "string"), p("points", "array", true, "[{at,speed,slope}], at is 0..1"), p("ripple"), nativeOp = "setClipSpeedCurve"),
+        cap("list_animations", "animation", "Lists real Animation tab presets with parts, categories and animated properties.", p("part", "string", false, "in|out|combo|loop"), nativeOp = null),
+        cap("set_clip_animation", "animation", "Applies a real native Animation tab preset, rebuilding its editable keys.", p("clip_id", "string"), p("part", "string", true, "in|out|combo|loop"), p("name", "string", true), p("duration_seconds"), nativeOp = "setClipKey"),
+        cap("set_animation_duration", "animation", "Changes an applied animation's duration and rebuilds its keys.", p("clip_id", "string"), p("part", "string", true), p("duration_seconds", "number", true), nativeOp = "setClipKey"),
+        cap("remove_clip_animation", "animation", "Removes an animation and its keys without deleting the clip.", p("clip_id", "string"), p("part", "string", false), nativeOp = "clearClipKeys"),
 
         // Effects and compositing
+        cap("list_effect_packages", "effects", "Lists real native effect/filter/audio/transition/generator packages and parameter ranges.", p("kind", "string", true, "effect|filter|audio|transition|generator"), nativeOp = null),
         cap("set_video_effects", "effects", "Replaces a clip's whole video-effect chain.", p("clip_id", "string"), p("effects", "array", true), nativeOp = "updateClip"),
         cap("add_video_effect", "effects", "Adds or configures one native effect package by id.", p("clip_id", "string"), p("effect_id", "string", true), p("params", "object"), nativeOp = "updateClip"),
         cap("remove_video_effect", "effects", "Removes an effect by id or chain index.", p("clip_id", "string"), p("effect_id", "string"), p("index", "integer"), nativeOp = "updateClip"),

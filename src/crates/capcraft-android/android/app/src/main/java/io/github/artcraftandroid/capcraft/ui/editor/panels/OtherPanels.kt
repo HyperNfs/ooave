@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import io.github.artcraftandroid.capcraft.engine.Media
+import io.github.artcraftandroid.capcraft.engine.NativeAnimations
 import io.github.artcraftandroid.capcraft.engine.clock
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.core.PackageInfo
@@ -66,140 +67,23 @@ import org.json.JSONObject
 
 // ── Animation ──
 
-/** One animation preset: the keys it puts on a clip, as (property, at 0..1 of its run, value). */
-private data class Anim(val name: String, val category: String, val keys: (base: Base) -> List<Triple<String, Double, Double>>)
+/** Animation-tab presets live in [NativeAnimations] so the AI registry applies the same keys. */
+private typealias Anim = NativeAnimations.Anim
+private typealias Base = NativeAnimations.Base
+private typealias Chosen = NativeAnimations.Chosen
 
-/** The clip's resting values the keys lead to or from. */
-private data class Base(val scale: Double, val x: Double, val y: Double, val rotation: Double, val opacity: Double)
-
-/** Keys for one property through a run of (at, value) stops. */
-private fun run(property: String, vararg stops: Pair<Double, Double>) = stops.map { (at, v) -> Triple(property, at, v) }
-
-/** The same preset played backwards, an in turned into an out. */
-private fun backwards(name: String, of: Anim) = Anim(name, of.category) { b -> of.keys(b).map { (p, at, v) -> Triple(p, 1.0 - at, v) } }
-
-private val IN = listOf(
-    Anim("Fade in", "Basic") { b -> run("opacity", 0.0 to 0.0, 1.0 to b.opacity) },
-    Anim("Zoom in", "Basic") { b -> run("scale", 0.0 to b.scale * 0.6, 1.0 to b.scale) + run("opacity", 0.0 to 0.0, 0.5 to b.opacity) },
-    Anim("Zoom out", "Basic") { b -> run("scale", 0.0 to b.scale * 1.5, 1.0 to b.scale) },
-    Anim("Rise", "Basic") { b -> run("offsetY", 0.0 to b.y + 0.3, 1.0 to b.y) + run("opacity", 0.0 to 0.0, 0.6 to b.opacity) },
-    Anim("Pop", "Basic") { b -> run("scale", 0.0 to b.scale * 0.3, 0.6 to b.scale * 1.12, 1.0 to b.scale) + run("opacity", 0.0 to 0.0, 0.3 to b.opacity) },
-    Anim("Slide right", "Slide") { b -> run("offsetX", 0.0 to b.x - 1.0, 1.0 to b.x) },
-    Anim("Slide left", "Slide") { b -> run("offsetX", 0.0 to b.x + 1.0, 1.0 to b.x) },
-    Anim("Slide up", "Slide") { b -> run("offsetY", 0.0 to b.y + 1.0, 1.0 to b.y) },
-    Anim("Slide down", "Slide") { b -> run("offsetY", 0.0 to b.y - 1.0, 1.0 to b.y) },
-    Anim("Swipe in", "Slide") { b -> run("offsetX", 0.0 to b.x - 1.0, 1.0 to b.x) + run("rotation", 0.0 to b.rotation - 20, 1.0 to b.rotation) },
-    Anim("Rotate", "Spin") { b -> run("rotation", 0.0 to b.rotation - 90, 1.0 to b.rotation) + run("opacity", 0.0 to 0.0, 0.6 to b.opacity) },
-    Anim("Spin in", "Spin") { b -> run("rotation", 0.0 to b.rotation - 360, 1.0 to b.rotation) + run("scale", 0.0 to b.scale * 0.2, 1.0 to b.scale) },
-    Anim("Twist", "Spin") { b -> run("rotation", 0.0 to b.rotation - 30, 1.0 to b.rotation) + run("scale", 0.0 to b.scale * 1.3, 1.0 to b.scale) + run("opacity", 0.0 to 0.0, 0.4 to b.opacity) },
-    Anim("Bounce in", "Bounce") { b -> run("scale", 0.0 to 0.0, 0.5 to b.scale * 1.2, 0.7 to b.scale * 0.9, 0.85 to b.scale * 1.05, 1.0 to b.scale) },
-    Anim("Drop", "Bounce") { b -> run("offsetY", 0.0 to b.y - 1.0, 0.6 to b.y + 0.06, 0.8 to b.y - 0.03, 1.0 to b.y) },
-    Anim("Spring", "Bounce") { b -> run("offsetX", 0.0 to b.x - 1.0, 0.6 to b.x + 0.08, 0.8 to b.x - 0.04, 1.0 to b.x) },
-    Anim("Shake in", "Shake") { b ->
-        (0..10).map { i -> Triple("offsetX", i / 10.0, b.x + (if (i % 2 == 0) 1 else -1) * 0.05 * (1.0 - i / 10.0)) } + run("opacity", 0.0 to 0.0, 0.3 to b.opacity)
-    },
-    Anim("Rock in", "Shake") { b -> run("rotation", 0.0 to b.rotation - 15, 0.25 to b.rotation + 12, 0.5 to b.rotation - 8, 0.75 to b.rotation + 4, 1.0 to b.rotation) },
-    Anim("Fade up", "Basic") { b -> run("offsetY", 0.0 to b.y + 0.06, 1.0 to b.y) + run("opacity", 0.0 to 0.0, 1.0 to b.opacity) },
-    Anim("Grow", "Basic") { b -> run("scale", 0.0 to b.scale * 0.85, 1.0 to b.scale) + run("opacity", 0.0 to 0.0, 0.7 to b.opacity) },
-    Anim("Shrink in", "Basic") { b -> run("scale", 0.0 to b.scale * 1.25, 1.0 to b.scale) + run("opacity", 0.0 to 0.0, 0.7 to b.opacity) },
-    Anim("Float in", "Basic") { b -> run("offsetY", 0.0 to b.y + 0.12, 0.7 to b.y - 0.01, 1.0 to b.y) + run("opacity", 0.0 to 0.0, 0.5 to b.opacity) },
-    Anim("Glide", "Slide") { b -> run("offsetX", 0.0 to b.x - 0.3, 1.0 to b.x) + run("opacity", 0.0 to 0.0, 0.6 to b.opacity) },
-    Anim("Slide in corner", "Slide") { b -> run("offsetX", 0.0 to b.x - 0.7, 1.0 to b.x) + run("offsetY", 0.0 to b.y + 0.7, 1.0 to b.y) },
-    Anim("Zoom spin", "Spin") { b -> run("scale", 0.0 to b.scale * 2.0, 1.0 to b.scale) + run("rotation", 0.0 to b.rotation + 90, 1.0 to b.rotation) + run("opacity", 0.0 to 0.0, 0.5 to b.opacity) },
-    Anim("Tumble", "Spin") { b -> run("rotation", 0.0 to b.rotation + 720, 1.0 to b.rotation) + run("scale", 0.0 to 0.0, 1.0 to b.scale) },
-    Anim("Swing in", "Spin") { b -> run("rotation", 0.0 to b.rotation - 45, 0.55 to b.rotation + 10, 0.8 to b.rotation - 4, 1.0 to b.rotation) + run("opacity", 0.0 to 0.0, 0.4 to b.opacity) },
-    Anim("Elastic", "Bounce") { b -> run("scale", 0.0 to 0.0, 0.35 to b.scale * 1.25, 0.55 to b.scale * 0.85, 0.75 to b.scale * 1.08, 0.9 to b.scale * 0.97, 1.0 to b.scale) },
-    Anim("Pop up", "Bounce") { b -> run("offsetY", 0.0 to b.y + 0.3, 0.6 to b.y - 0.04, 1.0 to b.y) + run("scale", 0.0 to b.scale * 0.6, 0.6 to b.scale * 1.05, 1.0 to b.scale) },
-    Anim("Wiggle in", "Shake") { b ->
-        run("rotation", 0.0 to b.rotation - 10, 0.2 to b.rotation + 8, 0.4 to b.rotation - 6, 0.6 to b.rotation + 4, 0.8 to b.rotation - 2, 1.0 to b.rotation) +
-            run("scale", 0.0 to b.scale * 0.8, 1.0 to b.scale)
-    },
-)
-
-private fun inNamed(name: String) = IN.first { it.name == name }
-
-private val OUT = listOf(
-    backwards("Fade out", inNamed("Fade in")),
-    backwards("Zoom in", inNamed("Zoom out")),
-    backwards("Zoom out", inNamed("Zoom in")),
-    backwards("Sink", inNamed("Rise")),
-    backwards("Pop out", inNamed("Pop")),
-    backwards("Slide right", inNamed("Slide left")),
-    backwards("Slide left", inNamed("Slide right")),
-    backwards("Slide up", inNamed("Slide down")),
-    backwards("Slide down", inNamed("Slide up")),
-    backwards("Swipe out", inNamed("Swipe in")),
-    backwards("Rotate", inNamed("Rotate")),
-    backwards("Spin out", inNamed("Spin in")),
-    backwards("Twist out", inNamed("Twist")),
-    backwards("Bounce out", inNamed("Bounce in")),
-    backwards("Fly up", inNamed("Drop")),
-    backwards("Spring out", inNamed("Spring")),
-    backwards("Shake out", inNamed("Shake in")),
-    backwards("Rock out", inNamed("Rock in")),
-    backwards("Fade down", inNamed("Fade up")),
-    backwards("Shrink", inNamed("Grow")),
-    backwards("Grow out", inNamed("Shrink in")),
-    backwards("Float out", inNamed("Float in")),
-    backwards("Glide out", inNamed("Glide")),
-    backwards("Slide out corner", inNamed("Slide in corner")),
-    backwards("Zoom spin out", inNamed("Zoom spin")),
-    backwards("Tumble out", inNamed("Tumble")),
-    backwards("Swing out", inNamed("Swing in")),
-    backwards("Elastic out", inNamed("Elastic")),
-    backwards("Pop down", inNamed("Pop up")),
-    backwards("Wiggle out", inNamed("Wiggle in")),
-)
-
-private val COMBO = listOf(
-    Anim("Drift", "Basic") { b -> run("scale", 0.0 to b.scale, 1.0 to b.scale * 1.15) },
-    Anim("Float", "Basic") { b -> run("offsetY", 0.0 to b.y, 0.25 to b.y - 0.03, 0.5 to b.y, 0.75 to b.y + 0.03, 1.0 to b.y) },
-    Anim("Pulse", "Basic") { b -> run("scale", 0.0 to b.scale, 0.25 to b.scale * 1.08, 0.5 to b.scale, 0.75 to b.scale * 1.08, 1.0 to b.scale) },
-    Anim("Heartbeat", "Basic") { b -> (0..8).map { i -> Triple("scale", i / 8.0, b.scale * if (i % 2 == 1) 1.12 else 1.0) } },
-    Anim("Swing", "Motion") { b -> run("rotation", 0.0 to b.rotation - 8, 0.25 to b.rotation + 8, 0.5 to b.rotation - 8, 0.75 to b.rotation + 8, 1.0 to b.rotation) },
-    Anim("Wobble", "Motion") { b ->
-        run("rotation", 0.0 to b.rotation, 0.25 to b.rotation + 5, 0.5 to b.rotation - 5, 0.75 to b.rotation + 5, 1.0 to b.rotation) +
-            run("scale", 0.0 to b.scale, 0.25 to b.scale * 1.04, 0.5 to b.scale, 0.75 to b.scale * 1.04, 1.0 to b.scale)
-    },
-    Anim("Bounce", "Motion") { b -> (0..8).map { i -> Triple("offsetY", i / 8.0, b.y - if (i % 2 == 1) 0.06 else 0.0) } },
-    Anim("Shake", "Motion") { b -> (0..10).map { i -> Triple("offsetX", i / 10.0, b.x + if (i % 2 == 0) 0.0 else if (i % 4 == 1) 0.015 else -0.015) } },
-    Anim("Spin", "Motion") { b -> run("rotation", 0.0 to b.rotation, 1.0 to b.rotation + 360) },
-    Anim("Sway", "Motion") { b -> run("offsetX", 0.0 to b.x, 0.25 to b.x - 0.02, 0.5 to b.x, 0.75 to b.x + 0.02, 1.0 to b.x) },
-    Anim("Tilt", "Motion") { b -> run("rotation", 0.0 to b.rotation, 0.25 to b.rotation - 4, 0.5 to b.rotation, 0.75 to b.rotation + 4, 1.0 to b.rotation) },
-    Anim("Orbit", "Motion") { b ->
-        (0..8).map { i -> Triple("offsetX", i / 8.0, b.x + 0.02 * kotlin.math.cos(i / 8.0 * 2 * Math.PI)) } +
-            (0..8).map { i -> Triple("offsetY", i / 8.0, b.y + 0.02 * kotlin.math.sin(i / 8.0 * 2 * Math.PI)) }
-    },
-    Anim("Zoom pulse", "Basic") { b -> run("scale", 0.0 to b.scale, 0.5 to b.scale * 1.15, 1.0 to b.scale) },
-    Anim("Jump", "Motion") { b ->
-        run("offsetY", 0.0 to b.y, 0.2 to b.y - 0.08, 0.4 to b.y, 0.5 to b.y, 0.7 to b.y - 0.08, 0.9 to b.y, 1.0 to b.y)
-    },
-)
-
-/** A title's or sticker's loops: a motion that ends where it began, played round and round. */
-private val LOOP = COMBO.filter { it.name != "Drift" } + listOf(
-    Anim("Blink", "Basic") { b -> run("opacity", 0.0 to b.opacity, 0.5 to b.opacity * 0.2, 1.0 to b.opacity) },
-    Anim("Breathe", "Basic") { b -> run("scale", 0.0 to b.scale, 0.5 to b.scale * 0.92, 1.0 to b.scale) + run("opacity", 0.0 to b.opacity, 0.5 to b.opacity * 0.7, 1.0 to b.opacity) },
-)
-
-/** The package that brings a title's words in one by one, or lights them one by one. */
-private const val WORDS = "capcraft.word-reveal"
-
-/** A title's word by word ins: no keys of their own, the package on its chain does them. */
-private val WORD_INS = listOf(
-    Anim("Typewriter", "Words") { _ -> emptyList() },
-    Anim("Karaoke", "Words") { _ -> emptyList() },
-)
-private val WORD_NAMES = WORD_INS.map { it.name }.toSet()
+private fun run(property: String, vararg stops: Pair<Double, Double>) = NativeAnimations.run(property, *stops)
+private val IN = NativeAnimations.IN
+private val OUT = NativeAnimations.OUT
+private val COMBO = NativeAnimations.COMBO
+private val LOOP = NativeAnimations.LOOP
+private val WORDS = NativeAnimations.WORDS
+private val WORD_INS = NativeAnimations.WORD_INS
+private val WORD_NAMES = NativeAnimations.WORD_NAMES
+private const val ANIMATIONS = NativeAnimations.ANIMATIONS_KEY
 
 /** Whether [clipId] is a title or sticker, which loop where a picture has combos. */
 private fun loops(vm: EditorViewModel, clipId: String) = vm.rowOf(clipId)?.kind == io.github.artcraftandroid.capcraft.core.RowKind.TEXT
-
-/** Where the timeline keeps each clip's chosen animations, by clip id. */
-private const val ANIMATIONS = "capcraftAnimations"
-
-/** A chosen animation: the preset's name and how long it runs. */
-private data class Chosen(val name: String, val seconds: Float)
 
 /**
  * In, out and combo animations, made from the clip's own keys. An in and an out can be on a clip
@@ -299,69 +183,18 @@ fun AnimationChoices(vm: EditorViewModel, clipId: String, fixedTab: Int? = null,
 
     fun apply() {
         val json = vm.clipJson(clip.id) ?: return
-        val base = Base(
-            json.optDouble("scale", 1.0), json.optDouble("offsetX", 0.0), json.optDouble("offsetY", 0.0),
-            json.optDouble("rotation", 0.0), json.optDouble("opacity", 1.0),
+        val all = runCatching { vm.session?.extra(ANIMATIONS)?.takeIf { it.isNotBlank() }?.let(::JSONObject) }.getOrNull() ?: JSONObject()
+        val chosen = mapOf("in" to inAnim, "out" to outAnim, "combo" to comboAnim, "loop" to loopAnim)
+        val plan = NativeAnimations.plan(
+            clipId = clip.id,
+            clip = json,
+            existing = all,
+            chosen = chosen,
+            maxSeconds = maxSeconds.toDouble(),
+            isText = loops(vm, clip.id),
         )
         val batch = JSONArray()
-        for (p in listOf("opacity", "scale", "offsetX", "offsetY", "rotation")) {
-            batch.put(JSONObject().put("op", "clearClipKeys").put("clipId", clip.id).put("property", p))
-        }
-
-        fun lay(anim: Anim, from: Double, span: Double) {
-            anim.keys(base).forEach { (property, at, value) ->
-                batch.put(
-                    JSONObject().put("op", "setClipKey").put("clipId", clip.id).put("property", property)
-                        .put("at", (from + at * span).coerceIn(0.0, 1.0)).put("value", value)
-                        .put("ease", JSONArray(listOf(0.42, 0.0, 0.58, 1.0))),
-                )
-            }
-        }
-        val combo = comboAnim?.let { c -> COMBO.firstOrNull { it.name == c.name } }
-        val loop = loopAnim?.let { c -> LOOP.firstOrNull { it.name == c.name } }
-        if (loop != null) {
-            // round after round for the clip's length, each as long as the speed says
-            val rounds = (maxSeconds / loopAnim!!.seconds.coerceAtLeast(0.1f)).roundToInt().coerceIn(1, 60)
-            for (i in 0 until rounds) lay(loop, i.toDouble() / rounds, 1.0 / rounds)
-        } else if (combo != null) {
-            lay(combo, 0.0, 1.0)
-        } else {
-            var spanIn = inAnim?.let { it.seconds / maxSeconds }?.toDouble() ?: 0.0
-            var spanOut = outAnim?.let { it.seconds / maxSeconds }?.toDouble() ?: 0.0
-            // an in and an out that would overlap share the clip
-            if (spanIn + spanOut > 1.0) {
-                val k = 1.0 / (spanIn + spanOut)
-                spanIn *= k
-                spanOut *= k
-            }
-            inAnim?.let { c -> (IN + WORD_INS).firstOrNull { it.name == c.name } }?.let { lay(it, 0.0, spanIn.coerceAtLeast(0.01)) }
-            outAnim?.let { c -> OUT.firstOrNull { it.name == c.name } }?.let { lay(it, 1.0 - spanOut, spanOut.coerceAtLeast(0.01)) }
-        }
-
-        // word by word: the package on the title's chain, over the In's length
-        val words = inAnim?.name?.takeIf { it in WORD_NAMES }
-        val chain = json.optJSONArray("videoEffects") ?: JSONArray()
-        val hadWords = (0 until chain.length()).any { chain.getJSONObject(it).optString("id") == WORDS }
-        if (words != null || hadWords) {
-            // first on the chain, before the title's glow, shadow and curve
-            val next = JSONArray()
-            if (words != null) {
-                val params = JSONObject().put("span", inAnim!!.seconds.toDouble()).put("karaoke", if (words == "Karaoke") 1 else 0)
-                next.put(JSONObject().put("id", WORDS).put("params", params))
-            }
-            for (i in 0 until chain.length()) chain.getJSONObject(i).let { if (it.optString("id") != WORDS) next.put(it) }
-            batch.put(JSONObject().put("op", "updateClip").put("clipId", clip.id).put("patch", JSONObject().put("videoEffects", next)))
-        }
-
-        val all = runCatching { vm.session?.extra(ANIMATIONS)?.takeIf { it.isNotBlank() }?.let(::JSONObject) }.getOrNull() ?: JSONObject()
-        val mine = JSONObject()
-        fun keep(part: String, c: Chosen?) = c?.let { mine.put(part, JSONObject().put("name", it.name).put("seconds", it.seconds.toDouble())) }
-        keep("in", inAnim)
-        keep("out", outAnim)
-        keep("combo", comboAnim)
-        keep("loop", loopAnim)
-        if (mine.length() == 0) all.remove(clip.id) else all.put(clip.id, mine)
-        batch.put(JSONObject().put("op", "setTimelineExtra").put("key", ANIMATIONS).put("value", if (all.length() == 0) JSONObject.NULL else all))
+        plan.commands.forEach { batch.put(it) }
         vm.edit { applyBatch(batch.toString()) }
     }
 

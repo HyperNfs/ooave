@@ -24,6 +24,7 @@ import io.github.artcraftandroid.capcraft.core.positionUs
 import io.github.artcraftandroid.capcraft.core.seek
 import io.github.artcraftandroid.capcraft.core.still
 import io.github.artcraftandroid.capcraft.engine.Media
+import io.github.artcraftandroid.capcraft.engine.NativeAnimations
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.toBitmap
 import io.github.artcraftandroid.capcraft.engine.userMessage
@@ -850,7 +851,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 c.id to (runCatching { JSONObject(c.json) }.getOrNull() ?: JSONObject())
             },
             timelineExtra = JSONObject().apply {
-                for (key in listOf(BEATS, LINKAGE_EXTRA)) {
+                for (key in listOf(BEATS, LINKAGE_EXTRA, NativeAnimations.ANIMATIONS_KEY)) {
                     val raw = session?.extra(key).orEmpty()
                     if (raw.isNotBlank()) runCatching { put(key, JSONObject(raw)) }
                 }
