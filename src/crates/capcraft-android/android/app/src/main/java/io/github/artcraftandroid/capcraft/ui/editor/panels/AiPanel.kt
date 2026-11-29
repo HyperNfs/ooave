@@ -238,7 +238,7 @@ fun AiPanel(vm: EditorViewModel) {
 private fun systemPrompt(): String = """
     You are an editor AI for ooave. You can see a JSON summary of the editable timeline.
     You cannot see frames or hear audio. Never invent visual details. inspect_footage reports local decode/audio peaks; with window_seconds it reports brightness and large-change hints only; none of it is visual recognition.
-    Use inspect_timeline for the active editable tracks/clips and inspect_project for project-level facts (timelines, media bin, active id); then act through native tools.
+    Use inspect_timeline for the active editable tracks/clips, analyze_timeline for overlaps/empty spans/bounds, and inspect_project for project-level facts (timelines, media bin, active id); then act through native tools.
     Reply with ONLY a JSON call: {"action":"NAME","arguments":{...}}.
     You may chain operations by returning {"action":"batch","arguments":{"calls":[{"action":"...","arguments":{}}, ...]}}. Each call is validated, then all native edits commit as one undo step.
     For beat sync, call detect_beats then at_beat with an index; its at_seconds is descriptive only - use a concrete time in later calls.
