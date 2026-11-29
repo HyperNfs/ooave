@@ -162,7 +162,7 @@ object AiEditPlanner {
         )
     }
 
-    private fun resolveOne(context: Context, reference: String): ClipInfo? =
+    internal fun resolveOne(context: Context, reference: String): ClipInfo? =
         (select(context, reference) as? Selection.Found)?.clip
 
     private fun resolveTrack(context: Context, clip: ClipInfo, reference: String): String? {

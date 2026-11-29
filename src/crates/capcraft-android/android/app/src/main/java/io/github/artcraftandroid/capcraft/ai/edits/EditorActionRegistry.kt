@@ -72,6 +72,12 @@ object EditorActionRegistry {
                 Result(true, feedback = found.schema().toString())
             }
             "explain" -> Result(true, feedback = args.optionalString("message") ?: "")
+            "list_editing_topics" -> Result(true, feedback = io.github.artcraftandroid.capcraft.ai.knowledge.AiKnowledge.topics())
+            "search_editing_knowledge" -> Result(true, feedback = io.github.artcraftandroid.capcraft.ai.knowledge.AiKnowledge.search(
+                args.optionalString("query") ?: throw IllegalArgumentException("query is required"),
+                args.optInt("limit", 3)))
+            "get_editing_article" -> Result(true, feedback = io.github.artcraftandroid.capcraft.ai.knowledge.AiKnowledge.article(
+                args.optionalString("id") ?: throw IllegalArgumentException("id is required")))
             "batch" -> executeBatch(args.optJSONArray("calls") ?: throw IllegalArgumentException("calls is required"), context)
             "native_command" -> nativeCommand(args)
             action if action in EditorCapabilityCatalog.nativeOps -> nativeCommand(
@@ -117,6 +123,8 @@ object EditorActionRegistry {
             "reattach_audio" -> idCommand("reattachAudio", args, context, "Reattaches audio.")
             "set_beats" -> setBeats(args, context)
             "detect_beats" -> detectBeats(args, context)
+            "list_speech_models" -> listSpeechModels(args)
+            "run_speech_job" -> Result(true, feedback = "The AI panel will start this native speech job in the background.")
             "set_timeline_background" -> setTimelineBackground(args)
             "set_timeline_linkage" -> setTimelineLinkage(args)
             "set_canvas" -> setCanvas(args, context)
@@ -172,7 +180,9 @@ object EditorActionRegistry {
 
     private fun actionIsSideEffect(action: String) = action !in setOf(
         "inspect_timeline", "select_clip", "list_capabilities", "describe_capability", "explain",
+        "list_editing_topics", "search_editing_knowledge", "get_editing_article",
         "list_animations", "list_effect_packages", "mcp_call",
+        "list_speech_models", "run_speech_job",
     )
 
     private const val BEATS_KEY = "capcraftBeats"
@@ -855,6 +865,30 @@ object EditorActionRegistry {
         val all = if (existing == null) JSONObject() else JSONObject(existing.toString())
         all.put(mediaId, array)
         return Result(true, listOf(cmd("setTimelineExtra").put("key", BEATS_KEY).put("value", all)), "Stores ${marks.length()} beat marks for $mediaId.")
+    }
+
+    private fun listSpeechModels(args: JSONObject): Result {
+        val kind = (args.optionalString("kind") ?: "both").lowercase()
+        val voices = args.optBoolean("voices")
+        val captionModels = runCatching {
+            if (kind == "both" || kind == "caption") io.github.artcraftandroid.capcraft.core.captionModels() else emptyList()
+        }.getOrElse { throw IllegalArgumentException("Could not list caption models: ${it.message}") }
+        val speechModels = runCatching {
+            if (kind == "both" || kind == "voice") io.github.artcraftandroid.capcraft.core.voiceModels() else emptyList()
+        }.getOrElse { throw IllegalArgumentException("Could not list voice models: ${it.message}") }
+        val availableVoices = if (voices == true) runCatching { io.github.artcraftandroid.capcraft.core.voices() }
+            .getOrElse { throw IllegalArgumentException("Could not list voices: ${it.message}") } else emptyList()
+        val out = JSONObject()
+        val captionArray = JSONArray()
+        captionModels.forEach { captionArray.put(JSONObject().put("id", it.id).put("label", it.label)
+            .put("family", it.family).put("downloaded", it.downloaded).put("size_bytes", it.sizeBytes)) }
+        val voiceArray = JSONArray()
+        speechModels.forEach { voiceArray.put(JSONObject().put("id", it.id).put("label", it.label)
+            .put("family", it.family).put("downloaded", it.downloaded).put("size_bytes", it.sizeBytes)) }
+        val voiceList = JSONArray()
+        availableVoices.forEach { voiceList.put(JSONObject().put("id", it.id).put("name", it.name).put("family", it.family)) }
+        return Result(true, feedback = out.put("caption_models", captionArray).put("voice_models", voiceArray)
+            .put("voices", voiceList).toString())
     }
 
     private fun detectBeats(args: JSONObject, context: Context): Result {

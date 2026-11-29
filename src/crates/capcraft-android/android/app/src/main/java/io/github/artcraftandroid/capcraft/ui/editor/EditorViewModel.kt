@@ -15,6 +15,7 @@ import io.github.artcraftandroid.capcraft.core.MobileSession
 import io.github.artcraftandroid.capcraft.core.RowKind
 import io.github.artcraftandroid.capcraft.core.RowView
 import io.github.artcraftandroid.capcraft.core.TimelineView
+import io.github.artcraftandroid.capcraft.ai.edits.AiAsyncJobs
 import io.github.artcraftandroid.capcraft.ai.edits.EditorActionRegistry
 import io.github.artcraftandroid.capcraft.core.clearPlayback
 import io.github.artcraftandroid.capcraft.core.detectBeats
@@ -895,6 +896,25 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         val payload = JSONArray().also { array -> result.commands.forEach { array.put(it) } }.toString()
         edit(select = { v -> selection ?: v.createdId.ifEmpty { null } }) { applyBatch(payload) }
         onResult(result)
+    }
+
+    /** Starts a long native speech job requested by AI. The engine applies the result through its own native session. */
+    fun runAiSpeechJob(call: org.json.JSONObject) {
+        val s = session ?: return
+        val args = call.optJSONObject("arguments") ?: org.json.JSONObject()
+        val request = AiAsyncJobs.requestFrom(args)?.let { parsed ->
+            when (parsed) {
+                is AiAsyncJobs.Request.TextToSpeech -> parsed.copy(clipId = parsed.clipId.ifBlank { selected.orEmpty() })
+                is AiAsyncJobs.Request.IsolateVoice -> parsed.copy(clipId = parsed.clipId.ifBlank { selected.orEmpty() })
+                else -> parsed
+            }
+        } ?: run {
+            message = "Unknown speech job"
+            return
+        }
+        message = "Started native speech job"
+        AiAsyncJobs.submit(viewModelScope, s, request, onDone = { view -> view?.let(::applyView) },
+            onFailed = { failure -> message = failure })
     }
 
     /** Adds a filter or effect layer at the playhead and selects it. */

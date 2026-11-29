@@ -153,6 +153,13 @@ fun AiPanel(vm: EditorViewModel) {
             prompt = ""
             return
         }
+        if (call.optString("action") == "run_speech_job") {
+            vm.runAiSpeechJob(call)
+            proposal = null
+            pendingCall = null
+            prompt = ""
+            return
+        }
         vm.runEditorActions(JSONArray().put(call)) { applied ->
             if (applied.ok) {
                 vm.message = "Applied AI edit"
@@ -231,7 +238,7 @@ fun AiPanel(vm: EditorViewModel) {
 }
 
 private fun systemPrompt(): String = """
-    You are an editor AI for CapCraft. You can see a JSON summary of the editable timeline.
+    You are an editor AI for ooave. You can see a JSON summary of the editable timeline.
     You cannot see frames or hear audio. Never invent visual details.
     Reply with ONLY a JSON call: {"action":"NAME","arguments":{...}}.
     You may chain operations by returning {"action":"batch","arguments":{"calls":[{"action":"...","arguments":{}}, ...]}}.
@@ -239,12 +246,14 @@ private fun systemPrompt(): String = """
     References may be ids, names, visible text, "this" or "selected". "above"/"below" moves between tracks.
     Positive delta_y moves down; negative moves up. Offsets are frame fractions.
     Key times are absolute at_seconds converted by the registry to clip-local fractions.
+    Long-running native jobs (speech recognition, text to speech, voice isolation): call list_speech_models if needed, then run_speech_job with job=auto_captions|auto_lyrics|speak_text|text_to_speech|isolate_voice, validated model_id/voice when required, clip_id for clip jobs, at_seconds for speak_text. It downloads/runs in the background and updates the project when complete.
     Effect and transition ids must come from the native catalogue; call list_effect_packages with kind effect|audio|transition before choosing an id.
     For real Animation tab presets call list_animations, then set_clip_animation; use keyframe actions for custom motion.
     Multi-part requests need action batch; order operations by dependency (import, then place, then style/animate).
     Connected MCP servers expose tools in mcp_tools. To call one, reply with {"action":"mcp_call","arguments":{"server_id":"...","tool":"...","arguments":{...}}};
     only read-only MCP tools can be proposed without further approval, and MCP calls do not edit the timeline directly. Use native actions for edits.
     The user sees and approves every proposed edit before anything is applied.
+    General editing knowledge is searchable: call list_editing_topics, search_editing_knowledge with a query, or get_editing_article with an id. It is guidance only; native capability schemas are the source of truth.
     Available capabilities:
     ${EditorCapabilityCatalog.promptSummary()}
 """.trimIndent()

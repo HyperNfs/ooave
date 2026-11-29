@@ -53,6 +53,9 @@ object EditorCapabilityCatalog {
         cap("explain", "discovery", "Returns a message to the user without editing.", p("message", "string", true), nativeOp = null),
         cap("batch", "planning", "Runs several actions atomically through one native undo step.", p("calls", "array", true), nativeOp = null),
         cap("native_command", "planning", "Runs an allow-listed native Command op; the engine validates all fields.", p("op", "string", true), p("args", "object"), nativeOp = null, note = "No raw project JSON, no MatchClip."),
+        cap("list_editing_topics", "knowledge", "Lists built-in editing knowledge topics.", nativeOp = null),
+        cap("search_editing_knowledge", "knowledge", "Searches editing techniques and workflows by keyword.", p("query", "string", true), p("limit", "integer"), nativeOp = null),
+        cap("get_editing_article", "knowledge", "Returns one full editing knowledge article.", p("id", "string", true), nativeOp = null),
         cap("inspect_timeline", "inspection", "Summarises clips, tracks, selection and playhead.", nativeOp = null),
         cap("select_clip", "inspection", "Resolves a clip by id, name, visible text or selection.", p("clip_id", "string", true), nativeOp = null),
 
@@ -111,6 +114,8 @@ object EditorCapabilityCatalog {
         cap("reattach_audio", "audio", "Moves detached sound back into its video.", p("clip_id"), nativeOp = "reattachAudio"),
         cap("set_beats", "audio", "Stores beat marks for music synchronisation.", p("media_id", "string", true), p("marks", "array", true), nativeOp = "setTimelineExtra"),
         cap("detect_beats", "audio", "Runs native onset detection on a clip and stores beat marks; use dense=true for more hits.", p("clip_id", "string"), p("dense", "boolean")),
+        cap("list_speech_models", "audio", "Lists native caption and voice models/voices with download state.", p("kind", "string", false, "caption|voice|both"), p("voices", "boolean"), nativeOp = null),
+        cap("run_speech_job", "audio", "Starts a native background speech job; downloads/runs asynchronously.", p("job", "string", true, "auto_captions|auto_lyrics|text_to_speech|speak_text|isolate_voice"), p("clip_id", "string"), p("model_id", "string"), p("voice", "integer"), p("text", "string"), p("at_seconds", "number"), p("replace", "boolean"), p("on", "boolean"), nativeOp = null),
         cap("set_timeline_background", "project", "Stores the frame background for the editor to read.", p("background", "object", true), p("value"), nativeOp = "setTimelineExtra", note = "Uses the app's active-timeline extra key so no timeline id is needed."),
         cap("set_timeline_linkage", "project", "Turns magnetic linkage on or off.", p("value", "boolean", true), nativeOp = "setTimelineExtra", note = "Uses the app's active-timeline extra key."),
         cap("set_text_style", "text", "Patches a title's editable style.", p("clip_id"), p("style", "object", true), p("merge"), nativeOp = "updateClip"),
