@@ -412,10 +412,11 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                 scope.launch(Dispatchers.IO) {
                     uris.forEachIndexed { index, uri ->
                         val resolver = context.contentResolver
+                        val name = runCatching {
                             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                                 if (c.moveToFirst()) c.getString(0) else null
                             }
-                        }.getOrNull() ?: uri.lastPathSegment ?: "media"
+                        }.getOrNull()?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment ?: "media"
                         val mime = resolver.getType(uri).orEmpty()
                         val video = mime.startsWith("video/")
                         val role = when {
