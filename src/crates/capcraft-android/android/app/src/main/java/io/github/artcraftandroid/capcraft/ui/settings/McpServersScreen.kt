@@ -58,14 +58,14 @@ fun McpServersScreen(onBack: () -> Unit) {
             Column(Modifier.fillMaxWidth().background(Palette.Card, RoundedCornerShape(10.dp)).padding(12.dp)) {
                 Text(server.name, style = Type.BodyStrong)
                 Spacer(Modifier.height(8.dp))
-                Field("Name", server.name) { servers[index] = server.copy(name = it); persist() }
-                Field("URL", server.url) { servers[index] = server.copy(url = it); persist() }
+                Field("Name", server.name, { servers[index] = server.copy(name = it); persist() })
+                Field("URL", server.url, { servers[index] = server.copy(url = it); persist() })
                 Field("Bearer token (saved - type to replace)", tokenInput, { tokenInput = it; repo.saveToken(server.id, it) }, secret = true)
                 Spacer(Modifier.height(4.dp))
                 Text("${runCatching { org.json.JSONArray(server.toolsCache).length() }.getOrDefault(0)} tools cached", style = Type.Tiny)
                 Row {
                     Text(if (server.enabled) "Enabled" else "Disabled", style = Type.Small, color = Palette.Accent,
-                        modifier = Modifier.clickable { servers[index] = server.copy(enabled = !server.enabled); persist() }.padding(end = 14.dp, vertical = 6.dp))
+                        modifier = Modifier.clickable { servers[index] = server.copy(enabled = !server.enabled); persist() }.padding(horizontal = 14.dp, vertical = 6.dp))
                     Text("Refresh tools", style = Type.Small, color = Palette.Accent,
                         modifier = Modifier.clickable {
                             scope.launch {
@@ -79,7 +79,7 @@ fun McpServersScreen(onBack: () -> Unit) {
                                 }
                                 status = result.getOrNull() ?: result.exceptionOrNull()?.message?.take(160)
                             }
-                        }.padding(end = 14.dp, vertical = 6.dp))
+                        }.padding(horizontal = 14.dp, vertical = 6.dp))
                     Text("Remove", style = Type.Small, color = Palette.Danger,
                         modifier = Modifier.clickable { repo.remove(server.id); servers.removeAt(index) }.padding(vertical = 6.dp))
                 }
