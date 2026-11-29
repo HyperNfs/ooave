@@ -67,6 +67,7 @@ class AgentWorkflowTest {
         assertEquals(2, calls)
         assertEquals(1, toolCalls)
         assertNull(outcome.error)
+        assertNull(outcome.finalOutcome)
     }
 
     @Test

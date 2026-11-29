@@ -317,7 +317,9 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                         }
                         return result
                     }
-                    val discovery = AgentEngine.runToolLoop(send, "", request, callTool = { tool ->
+                    val discovery = AgentEngine.runToolLoop(
+                        send, "", request,
+                        callTool = { tool ->
                         val args = runCatching { JSONObject(tool.args) }.getOrDefault(JSONObject())
                         val call = JSONObject().put("action", tool.name).put("arguments", args)
                         if (tool.name.startsWith("mcp:")) {
@@ -326,17 +328,23 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                             val result = vm.validateEditorActions(JSONArray().put(call))
                             if (result.ok) result.feedback.take(8_000) else "Rejected: ${result.error}"
                         }
-                    }, maxRounds = if (mode == AiMode.LARGE) 8 else 2)
-                    val lastReply = discovery.messages.lastOrNull { it.role == "assistant" }?.content.orEmpty()
-                    val parsed = runCatching { AiActionCodec.parse(lastReply) }.getOrNull()
-                    if (parsed != null) {
-                        AgentEngine.Outcome(
-                            calls = AiActionCodec.callsOf(parsed),
-                            messages = discovery.messages,
-                            plan = EditingPlan.from(lastReply),
-                        )
-                    } else {
-                        AgentEngine.plan(send, "", request, validate = { validated(it) })
+                        },
+                        maxRounds = if (mode == AiMode.LARGE) 8 else 2,
+                        onFinalReply = { lastReply ->
+                            val parsed = runCatching { AiActionCodec.parse(lastReply) }.getOrNull()
+                            if (parsed != null) {
+                                AgentEngine.Outcome(
+                                    calls = AiActionCodec.callsOf(parsed),
+                                    plan = EditingPlan.from(lastReply),
+                                )
+                            } else null
+                        },
+                    )
+                    when {
+                        discovery.error != null && discovery.finalOutcome == null ->
+                            AgentEngine.plan(send, "", request, validate = { validated(it) })
+                        discovery.finalOutcome != null -> discovery.finalOutcome!!.copy(messages = discovery.messages)
+                        else -> discovery
                     }
                 }
             }

@@ -22,6 +22,7 @@ object AgentEngine {
         val messages: List<Message> = emptyList(),
         val error: String? = null,
         val plan: EditingPlan? = null,
+        val finalOutcome: Outcome? = null,
     )
 
     suspend fun plan(
@@ -72,6 +73,7 @@ object AgentEngine {
         prompt: String,
         callTool: suspend (ToolCall) -> String,
         maxRounds: Int = 8,
+        onFinalReply: (String) -> Outcome? = { null },
     ): Outcome = withContext(Dispatchers.Default) {
         val conversation = mutableListOf(Message("system", system), Message("user", prompt))
         var finalReply = ""
@@ -81,7 +83,7 @@ object AgentEngine {
             val call = runCatching { JSONObject(reply) }.getOrNull()
             val toolName = call?.optString("tool").orEmpty().ifBlank { call?.optString("action").orEmpty() }
             if (toolName.isBlank() || toolName == "clarify" || toolName == "done") {
-                return@withContext Outcome(messages = conversation)
+                return@withContext Outcome(messages = conversation, finalOutcome = runCatching { onFinalReply(reply) }.getOrNull())
             }
             val args = call?.optJSONObject("arguments") ?: call?.optJSONObject("args") ?: JSONObject()
             val output = runCatching { callTool(ToolCall(toolName, args.toString())) }
