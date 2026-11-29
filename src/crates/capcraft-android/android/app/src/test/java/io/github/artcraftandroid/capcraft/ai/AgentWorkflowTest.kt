@@ -71,6 +71,23 @@ class AgentWorkflowTest {
     }
 
     @Test
+    fun toolLoopFinalReplyIsPreserved() = runBlocking {
+        val expected = JSONObject("{\"action\":\"inspect_timeline\",\"arguments\":{}}")
+        val outcome = AgentEngine.runToolLoop(
+            sender = AgentEngine.ChatSender {
+                if (it.size == 2) "{\"tool\":\"inspect_timeline\"}" else expected.toString()
+            },
+            system = "test", prompt = "analyze",
+            callTool = { "observed" },
+            onFinalReply = { reply ->
+                val call = runCatching { AiActionCodec.parse(reply) }.getOrNull()
+                if (call != null) AgentEngine.Outcome(calls = AiActionCodec.callsOf(call)) else null
+            },
+        )
+        assertEquals(expected.toString(), outcome.finalOutcome!!.calls.getJSONObject(0).toString())
+    }
+
+    @Test
     fun genuinelyUnparsableReplyReportsError() = runBlocking {
         val outcome = AgentEngine.plan(
             sender = AgentEngine.ChatSender { "I think the edit is good." },
