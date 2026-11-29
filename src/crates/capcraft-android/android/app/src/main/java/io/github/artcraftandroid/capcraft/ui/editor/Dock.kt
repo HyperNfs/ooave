@@ -398,7 +398,7 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
     }
     // a caption, in the reference's order for one, its cloud tools left out
     if (clip.kind == "text" && clip.id in vm.captions) {
-        return listOf(
+        return listOfNotNull(
             split,
             Tool("style", "Style", LucideIcons.ALargeSmall) { vm.panel = Panel.Text(clip.id) },
             // every caption's words in one list
@@ -411,7 +411,6 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             graphs.takeIf { it.enabled },
         )
     }
-    @Suppress("UNCHECKED_CAST")
     return when (clip.kind) {
         "video", "image" -> buildList {
             val video = clip.kind == "video"
