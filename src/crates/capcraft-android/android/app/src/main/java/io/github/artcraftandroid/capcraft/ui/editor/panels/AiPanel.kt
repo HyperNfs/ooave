@@ -556,18 +556,26 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                 Spacer(Modifier.height(10.dp))
                 Text("Editing queue — ${queue.count { it.operation.status == EditOperation.Status.COMPLETED }}/${queue.size} completed", style = Type.BodyStrong)
                 queue.forEach { item ->
-                    Text("${item.operation.id}: ${item.operation.description} — ${item.operation.status}${item.operation.error?.let { e -> ": $e" }.orEmpty()}", style = Type.Tiny)
+                    Text("${item.operation.id}: ${item.operation.description} — ${item.operation.status}${item.operation.error?.let { e -> ": $e" }.orEmpty()}${item.report?.let { r -> " — $r" }.orEmpty()}", style = Type.Tiny)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (queueRunning) "Running…" else "Execute all", style = Type.Tiny, color = Palette.Accent,
                         modifier = Modifier.clickable(enabled = !queueRunning && queue.any { it.operation.status == EditOperation.Status.READY }) {
                             queueNotice = "Running"; executeQueue()
                         })
+                    Text("Resume", style = Type.Tiny, color = Palette.Accent, modifier = Modifier.clickable(enabled = !queueRunning && queue.any { it.operation.status == EditOperation.Status.CANCELLED }) { queue = queue.map { item -> if (item.operation.status == EditOperation.Status.CANCELLED) item.copy(operation = item.operation.copy(status = EditOperation.Status.READY, error = null)) else item }; queueNotice = "Cancelled operations requeued" })
                     Text("Pause", style = Type.Tiny, color = Palette.Accent, modifier = Modifier.clickable(enabled = queueRunning) { queueCancelled = true; queueNotice = "Paused after the current operation" })
                     Text("Cancel", style = Type.Tiny, color = Palette.Danger, modifier = Modifier.clickable { queueCancelled = true; queueNotice = "Cancelled" })
                     Text("Retry failed", style = Type.Tiny, color = Palette.Accent, modifier = Modifier.clickable(enabled = !queueRunning) {
-                        queue = queue.map { item -> if (item.operation.status == EditOperation.Status.FAILED || item.operation.status == EditOperation.Status.CANCELLED) item.copy(operation = item.operation.copy(status = EditOperation.Status.READY, error = null)) else item }
+                        queue = queue.map { item -> if (item.operation.status == EditOperation.Status.FAILED) item.copy(operation = item.operation.copy(status = EditOperation.Status.READY, error = null)) else item }
                         queueNotice = "Failed operations requeued"
+                    })
+                    Text("Retry selected", style = Type.Tiny, color = Palette.Accent, modifier = Modifier.clickable(enabled = !queueRunning) {
+                        val id = queue.firstOrNull { it.operation.status == EditOperation.Status.FAILED || it.operation.status == EditOperation.Status.CANCELLED }?.operation?.id
+                        if (id != null) {
+                            queue = queue.map { item -> if (item.operation.id == id) item.copy(operation = item.operation.copy(status = EditOperation.Status.READY, error = null)) else item }
+                            queueNotice = "Requeued $id"
+                        }
                     })
                     Text("Clear", style = Type.Tiny, color = Palette.Accent, modifier = Modifier.clickable(enabled = !queueRunning) { queue = emptyList() })
                 }
