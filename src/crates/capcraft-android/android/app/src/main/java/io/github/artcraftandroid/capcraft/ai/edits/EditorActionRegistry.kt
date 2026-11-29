@@ -410,7 +410,7 @@ object EditorActionRegistry {
             .put("kind", kind)
             .put("fill", colour(args.optionalString("color") ?: "#ffffff"))
             .put("size", args.number("size", 0.35).coerceIn(0.01, 2.0))
-            .put("stroke", colour(args.optionalString("stroke") ?: "").ifBlank { "" })
+            .put("stroke", args.optionalString("stroke")?.let(::colour) ?: "")
             .put("strokeWidth", args.number("stroke_width", 0.012).coerceIn(0.0, 0.5))
         val command = cmd("addShapeClip")
             .put("trackId", JSONObject.NULL)
