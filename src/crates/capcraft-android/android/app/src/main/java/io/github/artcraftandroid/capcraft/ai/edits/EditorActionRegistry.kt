@@ -132,6 +132,8 @@ object EditorActionRegistry {
             "set_beats" -> setBeats(args, context)
             "detect_beats" -> detectBeats(args, context)
             "at_beat" -> atBeat(args, context)
+            "add_clips_in_sequence" -> addClipsInSequence(args)
+            "replace_clip_media" -> replaceClipMedia(args, context)
             "match_loudness" -> {
                 val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
                 Result(true, feedback = "Matching other clips to ${clip.id}...",
@@ -855,6 +857,32 @@ object EditorActionRegistry {
         command.put("start", args.optionalDouble("start_seconds") ?: args.optionalDouble("start") ?: 0.0)
             .put("ripple", args.optBoolean("ripple", false))
         return Result(true, listOf(command), "Adds media $mediaId.")
+    }
+
+    private fun addClipsInSequence(args: JSONObject): Result {
+        val ids = args.optJSONArray("media_ids")?.stringList()
+            ?: throw IllegalArgumentException("media_ids is required")
+        require(ids.isNotEmpty()) { "media_ids is required" }
+        val mediaIds = JSONArray(ids)
+        val command = cmd("addClipsInSequence")
+            .put("mediaIds", mediaIds)
+            .put("start", args.optionalDouble("start_seconds") ?: args.optionalDouble("start") ?: 0.0)
+            .put("ripple", args.optBoolean("ripple", false))
+        args.optionalString("track_id")?.let { command.put("trackId", it) }
+        return Result(true, listOf(command), "Adds ${mediaIds.length()} media items in sequence.")
+    }
+
+    private fun replaceClipMedia(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val mediaId = args.optionalString("media_id") ?: throw IllegalArgumentException("media_id is required")
+        val item = args.optJSONObject("item") ?: JSONObject().put("id", mediaId)
+        val command = cmd("replaceClipMedia")
+            .put("clipId", clip.id)
+            .put("item", item.put("id", mediaId))
+            .put("sourceStart", args.optionalDouble("source_start") ?: 0.0)
+            .put("enhanced", args.optBoolean("enhanced", false))
+            .put("offset", args.optionalDouble("offset") ?: 0.0)
+        return Result(true, listOf(command), "Replaces ${clip.id} media with $mediaId.")
     }
 
     private fun addMedia(args: JSONObject): Result {

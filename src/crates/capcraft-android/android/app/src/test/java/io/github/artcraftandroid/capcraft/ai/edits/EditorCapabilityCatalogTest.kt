@@ -54,6 +54,18 @@ class EditorCapabilityCatalogTest {
     }
 
     @Test
+    fun highLevelMediaActionsEmitNativeCommands() {
+        val seq = EditorActionRegistry.execute("add_clips_in_sequence", JSONObject()
+            .put("media_ids", JSONArray(listOf("m1", "m2"))).put("start_seconds", 2.0), context)
+        assertTrue(seq.ok)
+        assertEquals("addClipsInSequence", seq.commands.single().optString("op"))
+        val replace = EditorActionRegistry.execute("replace_clip_media", JSONObject()
+            .put("clip_id", "c1").put("media_id", "m9"), context)
+        assertTrue(replace.ok)
+        assertEquals("replaceClipMedia", replace.commands.single().optString("op"))
+    }
+
+    @Test
     fun atBeatReturnsStoredMark() {
         val withBeats = context.copy(
             clipDetails = mapOf("c1" to EditorActionRegistry.ClipDetails(mediaId = "m1", path = "/tmp/a.mp4")),
