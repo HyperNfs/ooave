@@ -83,6 +83,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
     var busy by remember { mutableStateOf(false) }
     var analysis by remember { mutableStateOf<String?>(null) }
     var queue by remember { mutableStateOf<List<AgentQueue.Item>>(emptyList()) }
+    var connection by remember { mutableStateOf<String?>(null) }
     var queueRunning by remember { mutableStateOf(false) }
     var queueCancelled by remember { mutableStateOf(false) }
     var attachedId by remember { mutableStateOf(initialAttachedId) }
@@ -459,9 +460,8 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                 }
             }
             Spacer(Modifier.height(6.dp))
-            var connection by remember(config?.id, mode) { mutableStateOf("Not tested") }
+            connection?.let { Text("Connection: $it", style = Type.Tiny) }
             Text("Model: ${config?.name ?: "unavailable"} — ${config?.model ?: "add in Settings"}.", style = Type.Tiny)
-            Text("Connection: $connection", style = Type.Tiny)
             Text(
                 "Temperature: ${if (mode == AiMode.SMALL) modeConfig.smallTemperature else modeConfig.largeTemperature}",
                 style = Type.Tiny,
