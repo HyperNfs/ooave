@@ -175,7 +175,7 @@ object EditorCapabilityCatalog {
 
     /** Native Command ops the generic bridge may emit, derived from the catalogue. */
     val nativeOps: Set<String> = capabilities.filter { it.category == "native" }.mapNotNull { it.nativeOp }.toSet() + setOf(
-        "batch", "addMedia", "addClip", "addTextClip", "addShapeClip", "addLayerClip",
+        "addMedia", "addClip", "addTextClip", "addShapeClip", "addLayerClip",
         "setClipSpeedCurve", "setClipKey", "clearClipKey", "clearClipKeys", "setEffectKey",
         "clearEffectKey", "clearEffectKeys", "setClipCutout", "setClipStabilize",
         "addCutoutStroke", "moveClips", "trimClip", "splitClips", "replaceClipMedia",
