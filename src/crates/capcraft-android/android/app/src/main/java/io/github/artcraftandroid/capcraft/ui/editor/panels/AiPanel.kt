@@ -219,6 +219,33 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
         }
     }
 
+    fun buildQueue(plan: EditingPlan) {
+        val prepared = AgentQueue.build(plan, vm)
+        queue = prepared
+        analysis = plan.objectives.ifBlank { "Editing plan" } + "\n" + prepared.joinToString("\n") {
+            "${it.operation.id}: ${it.operation.description} [${it.operation.status}] ${it.report ?: ""}"
+        }
+    }
+
+    fun executeQueue() {
+        if (queueRunning || queue.isEmpty()) return
+        queueRunning = true
+        queueCancelled = false
+        scope.launch {
+            val result = AgentQueue.executeAll(queue, vm, onProgress = { queue = it }, isCancelled = { queueCancelled })
+            queue = result
+            val failed = result.count { it.operation.status == EditOperation.Status.FAILED }
+            val cancelled = result.count { it.operation.status == EditOperation.Status.CANCELLED }
+            vm.message = when {
+                cancelled > 0 -> "AI queue cancelled after ${result.count { it.operation.status == EditOperation.Status.COMPLETED }} completed operations"
+                failed == 0 -> "AI edit queue completed (${result.size} operations)"
+                else -> "AI queue finished with $failed failures"
+            }
+            analysis = (analysis.orEmpty() + "\nFinal: ${result.count { it.operation.status == EditOperation.Status.COMPLETED }} completed, $failed failed, ${result.count { it.operation.status == EditOperation.Status.SKIPPED }} skipped, $cancelled cancelled.").take(8000)
+            queueRunning = false
+        }
+    }
+
     fun ask() {
         val words = prompt.trim()
         if (words.isEmpty() || busy) return
@@ -307,33 +334,6 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                     proposal = vm.validateEditorActions(result.calls)
                 }
             }.onFailure { error = it.message ?: "AI request failed" }
-        }
-    }
-
-    fun buildQueue(plan: EditingPlan) {
-        val prepared = AgentQueue.build(plan, vm)
-        queue = prepared
-        analysis = plan.objectives.ifBlank { "Editing plan" } + "\n" + prepared.joinToString("\n") {
-            "${it.operation.id}: ${it.operation.description} [${it.operation.status}] ${it.report ?: ""}"
-        }
-    }
-
-    fun executeQueue() {
-        if (queueRunning || queue.isEmpty()) return
-        queueRunning = true
-        queueCancelled = false
-        scope.launch {
-            val result = AgentQueue.executeAll(queue, vm, onProgress = { queue = it }, isCancelled = { queueCancelled })
-            queue = result
-            val failed = result.count { it.operation.status == EditOperation.Status.FAILED }
-            val cancelled = result.count { it.operation.status == EditOperation.Status.CANCELLED }
-            vm.message = when {
-                cancelled > 0 -> "AI queue cancelled after ${result.count { it.operation.status == EditOperation.Status.COMPLETED }} completed operations"
-                failed == 0 -> "AI edit queue completed (${result.size} operations)"
-                else -> "AI queue finished with $failed failures"
-            }
-            analysis = (analysis.orEmpty() + "\nFinal: ${result.count { it.operation.status == EditOperation.Status.COMPLETED }} completed, $failed failed, ${result.count { it.operation.status == EditOperation.Status.SKIPPED }} skipped, $cancelled cancelled.").take(8000)
-            queueRunning = false
         }
     }
 
