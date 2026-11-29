@@ -1,5 +1,6 @@
 package io.github.artcraftandroid.capcraft.ai
 
+import io.github.artcraftandroid.capcraft.ai.AgentEngine.VerificationResult
 import io.github.artcraftandroid.capcraft.ai.edits.AiActionCodec
 import io.github.artcraftandroid.capcraft.ai.edits.EditorActionRegistry
 import io.github.artcraftandroid.capcraft.ui.editor.EditorViewModel
@@ -35,7 +36,7 @@ object AgentQueue {
         onProgress: (List<Item>) -> Unit,
         isCancelled: () -> Boolean = { false },
         onFinished: () -> Unit = {},
-        verifier: suspend (Item, String, String) -> Boolean = { _, _, _ -> true },
+        verifier: suspend (Item, String, String) -> VerificationResult = { item, _, _ -> VerificationResult(item.operation.id, true, "") },
         verifierEnabled: () -> Boolean = { false },
     ): List<Item> {
         val state = items.toMutableList()
@@ -79,9 +80,10 @@ object AgentQueue {
             var verificationPassed = true
             var verificationDetails = "read-only or untracked operation"
             if (result.ok && verifierEnabled()) {
-                val modelPassed = runCatching { verifier(item, before.toString(), after.toString()) }.getOrDefault(false)
-                verificationPassed = modelPassed
-                verificationDetails = "verified by model (before revision $before, after $after)"
+                val check = runCatching { verifier(item, before.toString(), after.toString()) }.getOrNull()
+                val changesState = item.commands.length() > 0 && item.commands.getJSONObject(0).optString("action") !in readOnly
+                verificationPassed = check?.passed == true && (!changesState || after > before)
+                verificationDetails = check?.details?.take(500) ?: "verification unavailable (revision $before -> $after)"
             } else if (result.ok && item.commands.length() > 0 && item.commands.getJSONObject(0).optString("action") !in readOnly) {
                 verificationPassed = after > before
                 verificationDetails = "timeline revision $before -> $after"

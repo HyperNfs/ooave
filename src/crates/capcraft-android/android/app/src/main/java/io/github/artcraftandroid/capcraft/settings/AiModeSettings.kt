@@ -8,6 +8,8 @@ private const val KEY_MODE = "mode"
 private const val KEY_SMALL_PROVIDER = "small_provider_id"
 private const val KEY_LARGE_PROVIDER = "large_provider_id"
 private const val KEY_AUTO_APPLY = "auto_apply"
+private const val KEY_SMALL_TEMP = "small_temperature"
+private const val KEY_LARGE_TEMP = "large_temperature"
 
 enum class AiMode { SMALL, LARGE }
 
@@ -16,6 +18,8 @@ data class AiModeConfig(
     val smallProviderId: String? = null,
     val largeProviderId: String? = null,
     val autoApply: Boolean = false,
+    val smallTemperature: Double = 0.0,
+    val largeTemperature: Double = 0.2,
 )
 
 /** Lightweight per-mode model selection and proposal-approval setting. */
@@ -27,6 +31,8 @@ class AiModeSettings(context: Context) {
         smallProviderId = prefs.getString(KEY_SMALL_PROVIDER, null),
         largeProviderId = prefs.getString(KEY_LARGE_PROVIDER, null),
         autoApply = prefs.getBoolean(KEY_AUTO_APPLY, false),
+        smallTemperature = runCatching { prefs.getString(KEY_SMALL_TEMP, null)?.toDouble() }.getOrNull() ?: 0.0,
+        largeTemperature = runCatching { prefs.getString(KEY_LARGE_TEMP, null)?.toDouble() }.getOrNull() ?: 0.2,
     )
 
     fun save(config: AiModeConfig) = prefs.edit {
@@ -34,10 +40,12 @@ class AiModeSettings(context: Context) {
         putString(KEY_SMALL_PROVIDER, config.smallProviderId)
         putString(KEY_LARGE_PROVIDER, config.largeProviderId)
         putBoolean(KEY_AUTO_APPLY, config.autoApply)
+        putString(KEY_SMALL_TEMP, config.smallTemperature.toString())
+        putString(KEY_LARGE_TEMP, config.largeTemperature.toString())
     }
 
     fun providerFor(config: AiModeConfig, mode: AiMode, providers: List<AiProviderConfig>): AiProviderConfig? {
         val selected = if (mode == AiMode.SMALL) config.smallProviderId else config.largeProviderId
-        return providers.firstOrNull { it.id == selected }
+        return providers.firstOrNull { it.id == selected } ?: providers.firstOrNull()
     }
 }

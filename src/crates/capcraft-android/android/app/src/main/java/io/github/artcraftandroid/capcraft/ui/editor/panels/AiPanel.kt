@@ -241,8 +241,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                 queue, vm, onProgress = { queue = it }, isCancelled = { queueCancelled },
                 verifierEnabled = { sender != null },
                 verifier = { item, before, after ->
-                    val check = AgentEngine.verify(sender!!, item.operation, before, after)
-                    check.passed
+                    AgentEngine.verify(sender!!, item.operation, "$before\n${vm.session?.document().orEmpty()}", "$after\n${vm.session?.document().orEmpty()}")
                 },
             )
             queue = result
@@ -292,7 +291,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                             } else emptyList(),
                         )
                     },
-                    if (mode == AiMode.SMALL) 0.0 else 0.2,
+                    if (mode == AiMode.SMALL) modeConfig.smallTemperature else modeConfig.largeTemperature,
                 )
             }
             val outcome = withContext(Dispatchers.IO) {
@@ -456,6 +455,10 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
             }
             Spacer(Modifier.height(6.dp))
             Text("Model: ${config?.name ?: "unavailable"} — ${config?.model ?: "add in Settings"}.", style = Type.Tiny)
+            Text(
+                "Temperature: ${if (mode == AiMode.SMALL) modeConfig.smallTemperature else modeConfig.largeTemperature}",
+                style = Type.Tiny,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (providers.take(4)).forEach { provider ->
                     Text("${provider.name} (${provider.model})", style = Type.Tiny, color = Palette.Accent, modifier = Modifier.clickable {
@@ -467,6 +470,18 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Use", style = Type.Tiny, color = Palette.Accent, modifier = Modifier.clickable {
                     config?.let { chosen -> updateConfig { if (mode == AiMode.SMALL) it.copy(smallProviderId = chosen.id) else it.copy(largeProviderId = chosen.id) } }
+                })
+                Text("Temp −", style = Type.Tiny, color = Palette.Accent, modifier = Modifier.clickable {
+                    updateConfig {
+                        if (mode == AiMode.SMALL) it.copy(smallTemperature = (it.smallTemperature - 0.1).coerceIn(0.0, 2.0))
+                        else it.copy(largeTemperature = (it.largeTemperature - 0.1).coerceIn(0.0, 2.0))
+                    }
+                })
+                Text("Temp +", style = Type.Tiny, color = Palette.Accent, modifier = Modifier.clickable {
+                    updateConfig {
+                        if (mode == AiMode.SMALL) it.copy(smallTemperature = (it.smallTemperature + 0.1).coerceIn(0.0, 2.0))
+                        else it.copy(largeTemperature = (it.largeTemperature + 0.1).coerceIn(0.0, 2.0))
+                    }
                 })
                 Text(if (modeConfig.autoApply) "Ask first" else "Auto-apply", style = Type.Tiny, color = Palette.Accent,
                     modifier = Modifier.clickable { updateConfig { it.copy(autoApply = !it.autoApply) } })
