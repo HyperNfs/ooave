@@ -11,12 +11,12 @@ import org.junit.Test
 /** Tests the orchestration and plan state without a live provider or device. */
 class AgentWorkflowTest {
     @Test
-    fun retriesInvalidPlanThenAcceptsCorrection() = runBlocking {
+    fun boundedRetriesReturnPlanAfterCorrection() = runBlocking {
         var calls = 0
         val outcome = AgentEngine.plan(
             sender = AgentEngine.ChatSender {
                 calls++
-                if (calls == 1) "{\"objectives\":\"edit\",\"operations\":[{\"action\":\"not_a_real_action\",\"arguments\":{}}]}"
+                if (calls == 1) "{\"action\":\"not_a_real_action\",\"arguments\":{}}"
                 else "{\"action\":\"batch\",\"arguments\":{\"calls\":[{\"action\":\"inspect_timeline\",\"arguments\":{}}]}}"
             },
             system = "test", prompt = "edit",
@@ -25,8 +25,9 @@ class AgentWorkflowTest {
                 EditorActionRegistry.Result(valid, error = if (valid) null else "unknown action")
             },
         )
-        assertEquals(3, calls)
-        assertTrue(outcome.plan != null)
+        assertEquals(2, calls)
+        assertEquals(1, outcome.calls.length())
+        assertEquals("inspect_timeline", outcome.calls.getJSONObject(0).optString("action"))
         assertEquals(null, outcome.error)
         assertEquals("user", outcome.messages.first().role)
         assertTrue(outcome.messages.any { it.content.contains("rejected") })

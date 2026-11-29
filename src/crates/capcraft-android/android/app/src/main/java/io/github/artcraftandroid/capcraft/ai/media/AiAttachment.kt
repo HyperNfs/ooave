@@ -7,7 +7,7 @@ import org.json.JSONObject
 /** A device media attachment kept out of the project until the user asks to import it. */
 data class AiAttachment(
     val id: String,
-    val uri: Uri,
+    val uri: Uri?,
     val name: String = "",
     val isVideo: Boolean,
     val durationMs: Long = 0,
@@ -21,4 +21,5 @@ data class AiAttachment(
         .put("id", id).put("name", name).put("kind", if (isVideo) "video" else "image")
         .put("duration_seconds", durationMs / 1000.0).put("role", role.name)
         .put("attached_context", true)
+        .put("has_local_file", uri != null)
 }

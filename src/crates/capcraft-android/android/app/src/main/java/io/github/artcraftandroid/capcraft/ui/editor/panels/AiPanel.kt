@@ -203,7 +203,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                     val resolver = context.contentResolver
                     val temp = java.io.File.createTempFile("ooave-ref-", ".bin", context.cacheDir)
                     runCatching {
-                        item.uri.let { uri -> resolver.openInputStream(uri)?.use { input -> temp.outputStream().use { input.copyTo(it, 1 shl 16) } } }
+                        item.uri?.let { uri -> resolver.openInputStream(uri)?.use { input -> temp.outputStream().use { input.copyTo(it, 1 shl 16) } } }
                         if (temp.length() > 0) out.put("reference_videos", JSONArray().put(
                             JSONObject().put("attachment_id", item.id).put("analysis",
                                 AiMediaAnalysis.analyze(temp.absolutePath, vm.path, 0L)),
