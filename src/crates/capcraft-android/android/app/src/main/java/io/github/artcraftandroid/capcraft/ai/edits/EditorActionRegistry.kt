@@ -146,6 +146,13 @@ object EditorActionRegistry {
             "set_timeline_linkage" -> setTimelineLinkage(args)
             "set_canvas" -> setCanvas(args, context)
             "set_text_style" -> setTextStyle(args, context)
+            "set_clip_name" -> patchText("name", args, context)
+            "set_clip_crop" -> setClipCrop(args, context)
+            "set_preserve_pitch" -> patchBoolean("preservePitch", args, context)
+            "set_muted" -> patchBoolean("muted", args, context)
+            "set_flip" -> setFlip(args, context)
+            "set_audio_stream" -> setAudioStream(args, context)
+            "clear_text" -> clearText(args, context)
             "style_text_range" -> styleTextRange(args, context)
             "clear_text_styles" -> clearTextStyles(args, context)
             "set_clip_cutout" -> setCutout(args, context)
@@ -1076,6 +1083,47 @@ object EditorActionRegistry {
         val den = 1000L
         video.put("rateNum", (fps * den).toLong()).put("rateDen", den)
         return Result(true, listOf(cmd("setTimelineVideo").put("timelineId", timelineId).put("video", video)), "Sets the canvas to ${width}x${height}.")
+    }
+
+    private fun setClipCrop(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val value = if (args.optBoolean("clear") || args.has("crop") && args.isNull("crop")) JSONObject.NULL
+        else {
+            val crop = args.optJSONObject("crop") ?: args
+            val result = JSONObject()
+            for (field in listOf("left", "top", "right", "bottom")) {
+                if (crop.has(field)) result.put(field, args.number(field, 0.0).coerceIn(0.0, 1.0))
+            }
+            result
+        }
+        return Result(true, listOf(cmd("updateClip").put("clipId", clip.id).put("patch", JSONObject().put("crop", value))), "Sets ${clip.id} crop.")
+    }
+
+    private fun patchBoolean(field: String, args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        require(args.has("value")) { "value is required" }
+        return Result(true, listOf(cmd("updateClip").put("clipId", clip.id).put("patch", JSONObject().put(field, args.getBoolean("value")))), "Sets ${clip.id} $field.")
+    }
+
+    private fun setFlip(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val patch = JSONObject()
+        if (args.has("horizontal")) patch.put("flipH", args.getBoolean("horizontal"))
+        if (args.has("vertical")) patch.put("flipV", args.getBoolean("vertical"))
+        require(patch.length() > 0) { "horizontal or vertical is required" }
+        return Result(true, listOf(cmd("updateClip").put("clipId", clip.id).put("patch", patch)), "Sets ${clip.id} flip.")
+    }
+
+    private fun setAudioStream(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val value = if (args.optBoolean("reset")) JSONObject.NULL else args.opt("stream")
+            ?: throw IllegalArgumentException("stream or reset is required")
+        return Result(true, listOf(cmd("updateClip").put("clipId", clip.id).put("patch", JSONObject().put("audioStream", value))), "Sets ${clip.id} audio stream.")
+    }
+
+    private fun clearText(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        return Result(true, listOf(cmd("updateClip").put("clipId", clip.id).put("patch", JSONObject().put("text", JSONObject.NULL))), "Clears ${clip.id} text style.")
     }
 
     private fun setTextStyle(args: JSONObject, context: Context): Result {

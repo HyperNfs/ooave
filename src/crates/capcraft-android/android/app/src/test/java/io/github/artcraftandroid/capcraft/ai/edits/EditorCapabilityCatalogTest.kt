@@ -33,6 +33,7 @@ class EditorCapabilityCatalogTest {
             "search_editing_knowledge", "get_editing_article", "mcp_call",
             "list_speech_models", "run_speech_job", "inspect_footage", "inspect_project", "match_loudness", "track_object", "track_camera",
             "add_clips_in_sequence", "replace_clip_media", "at_beat", "duck_volume",
+            "set_clip_name", "set_clip_crop", "set_muted", "set_preserve_pitch", "set_flip", "set_audio_stream", "clear_text",
         )))
         assertTrue(EditorCapabilityCatalog.find("setclipkey")?.name == "set_clip_key")
         assertFalse(EditorCapabilityCatalog.nativeOps.contains("matchClip"))
@@ -51,6 +52,24 @@ class EditorCapabilityCatalogTest {
         assertTrue(result.feedback.contains("t2"))
         assertTrue(result.feedback.contains("\"clip_count\":2"))
         EditorActionRegistry.documentOverride = null
+    }
+
+    @Test
+    fun additionalClipPatchActionsEmitNativeCommands() {
+        val cases = listOf(
+            JSONObject().put("action", "set_clip_name").put("arguments", JSONObject().put("value", "Renamed")),
+            JSONObject().put("action", "set_clip_crop").put("arguments", JSONObject().put("crop", JSONObject().put("left", 0.1))),
+            JSONObject().put("action", "set_muted").put("arguments", JSONObject().put("value", true)),
+            JSONObject().put("action", "set_preserve_pitch").put("arguments", JSONObject().put("value", false)),
+            JSONObject().put("action", "set_flip").put("arguments", JSONObject().put("horizontal", true)),
+            JSONObject().put("action", "set_audio_stream").put("arguments", JSONObject().put("stream", 1)),
+            JSONObject().put("action", "clear_text").put("arguments", JSONObject()),
+        )
+        cases.forEach { call ->
+            val result = EditorActionRegistry.execute(call.getString("action"), call.getJSONObject("arguments"), context)
+            assertTrue(call.toString(), result.ok)
+            assertEquals("updateClip", result.commands.single().getString("op"))
+        }
     }
 
     @Test
