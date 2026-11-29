@@ -705,8 +705,12 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         json.optJSONArray("keys")?.let { if (it.length() > 0) return it }
         val keys = json.optJSONObject("keys") ?: return JSONArray()
         val out = JSONArray()
-        keys.keys().forEach { property ->
-            (keys.optJSONArray(property) ?: return@forEach).forEach { key ->
+        val properties = keys.keys()
+        while (properties.hasNext()) {
+            val property = properties.next()
+            val values = keys.optJSONArray(property) ?: continue
+            for (i in 0 until values.length()) {
+                val key = values.opt(i) ?: continue
                 out.put(JSONObject(key.toString()).put("property", property))
             }
         }

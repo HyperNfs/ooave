@@ -175,6 +175,7 @@ object AiKnowledge {
             when (item) {
                 is Article -> render(item, score)
                 is Recipe -> render(item)
+                else -> ""
             }
         }
     }

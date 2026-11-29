@@ -408,8 +408,10 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             Tool("tts", "Text to speech", LucideIcons.AudioLines) { vm.panel = Panel.Speech(clip.id) },
             Tool("basic", "Basic", LucideIcons.SlidersHorizontal) { vm.panel = Panel.Basic },
             layer,
+            graphs.takeIf { it.enabled },
         )
     }
+    @Suppress("UNCHECKED_CAST")
     return when (clip.kind) {
         "video", "image" -> buildList {
             val video = clip.kind == "video"
