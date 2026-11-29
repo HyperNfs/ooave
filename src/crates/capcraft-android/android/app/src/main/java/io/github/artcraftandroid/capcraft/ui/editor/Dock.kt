@@ -520,7 +520,7 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             Tool("noise", "Reduce noise", LucideIcons.AudioWaveform) { vm.toggleCleaner(clip, "concat.denoise", "Noise reduction") },
             Tool("transcript", "Transcript", LucideIcons.FileText) { vm.panel = Panel.Transcript },
         )
-        "text", "shape" -> listOf(
+        "text", "shape" -> listOfNotNull(
             // a new title from here too, set apart, as the reference starts this bar
             Tool("addtext", "Add text", LucideIcons.Type) {
                 vm.select(null)
