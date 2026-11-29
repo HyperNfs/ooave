@@ -142,6 +142,11 @@ object EditorCapabilityCatalog {
         cap("setTimelineVideo", "native", "Sets canvas and frame rate.", p("timelineId"), p("video")),
         cap("renameTimeline", "native", "Renames a timeline.", p("timelineId"), p("name")),
         cap("selectTimeline", "native", "Makes a timeline active.", p("timelineId")),
+        cap("moveTimeline", "native", "Reorders timeline tabs without changing the active one.", p("timelineId", "string", true), p("index", "integer", true)),
+        cap("addFont", "native", "Registers a font family for titles.", p("family", "string", true), p("path", "string", true)),
+        cap("removeFont", "native", "Unregisters a font family; existing clips keep its name.", p("family", "string", true), destructive = true),
+        cap("updateMediaPath", "native", "Relinks a bin item to a new absolute file path.", p("mediaId", "string", true), p("newPath", "string", true)),
+        cap("setMediaColorRange", "native", "Sets a media item's colour range to limited, full, or source.", p("mediaId", "string", true), p("range", "string", true, "limited|full|null")),
     )
 
     private val byName = capabilities.associateBy { it.name.lowercase() } + capabilities

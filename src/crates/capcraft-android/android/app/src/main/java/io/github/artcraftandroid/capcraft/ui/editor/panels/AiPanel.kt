@@ -65,10 +65,18 @@ fun AiPanel(vm: EditorViewModel) {
                         .put("name", c.name).put("text", c.text)
                         .put("json", runCatching { JSONObject(c.json) }.getOrNull() ?: JSONObject.NULL)
                         .put("start_seconds", c.startUs.toDouble() / 1_000_000.0)
-                        .put("duration_seconds", c.durationUs.toDouble() / 1_000_000.0),
+                        .put("duration_seconds", c.durationUs.toDouble() / 1_000_000.0)
+                        .put("media_id", c.mediaId).put("source_start_seconds", c.sourceStartUs.toDouble() / 1_000_000.0)
+                        .put("media_duration_seconds", c.mediaDurationUs.toDouble() / 1_000_000.0)
+                        .put("speed", c.speed).put("volume", c.volume)
+                        .put("muted", c.muted).put("audible", c.audible)
+                        .put("effect_id", c.effectId).put("transition_id", c.transitionId)
+                        .put("keys_seconds", JSONArray(c.keysUs.map { it / 1_000_000.0 })),
                 )
             }
-            rows.put(JSONObject().put("track_id", row.trackId).put("kind", row.kind.toString()).put("clips", clips))
+            rows.put(JSONObject().put("track_id", row.trackId).put("kind", row.kind.toString())
+                .put("muted", row.muted).put("visible", row.visible).put("all_videos", row.allVideos)
+                .put("clips", clips))
         }
         return JSONObject()
             .put("name", view?.name ?: "")
