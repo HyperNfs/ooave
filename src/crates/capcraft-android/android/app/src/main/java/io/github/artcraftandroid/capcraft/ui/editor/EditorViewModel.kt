@@ -103,8 +103,8 @@ sealed interface Panel {
     data object BatchEdit : Panel
     data object Beats : Panel
     data object Stabilize : Panel
-    /** AI assistant: chat over the current timeline, with proposed edits. */
-    data object Ai : Panel
+    /** AI assistant: chat over the current timeline, with an optional attached object. */
+    data class Ai(val attachedId: String? = null) : Panel
 
     /** What a package picker applies to. */
     enum class Target { Clip, Layer }
@@ -355,6 +355,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 timeline = v
                 if (select != null) selected = select(v)
                 if (selected != null && clip(selected!!) == null) selected = null
+                aiAttachedId?.let { if (clip(it) == null) aiAttachedId = null }
+                if (panel is Panel.Ai) panel = Panel.Ai(aiAttachedId)
                 scheduleSave()
             }.onFailure { fail(it) }
         }
@@ -522,6 +524,22 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     val selectedRow: RowKind? get() = selected?.let { rowOf(it)?.kind }
 
     /** The main-track clip under the playhead. */
+    /** The object attached when the AI panel was opened; never changes while a proposal is pending. */
+    var aiAttachedId: String? = null
+        private set
+
+    fun openAi(attachedId: String? = null) {
+        aiAttachedId = attachedId?.takeIf { id -> clip(id) != null }
+        panel = Panel.Ai(aiAttachedId)
+    }
+
+    /** A user-driven target change. Does nothing while an edit is prepared for the old target. */
+    fun setAiTarget(id: String?, hasPendingProposal: Boolean) {
+        if (hasPendingProposal) return
+        aiAttachedId = id?.takeIf { target -> clip(target) != null }
+        if (panel is Panel.Ai) panel = Panel.Ai(aiAttachedId)
+    }
+
     fun mainClipAtPlayhead(): ClipView? {
         val main = timeline?.rows?.firstOrNull { it.kind == RowKind.MAIN } ?: return null
         val t = playhead
@@ -846,7 +864,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     }
 
     /** Current timeline as registry context, including multi-selection and playhead. */
-    open fun editorContext(): EditorActionRegistry.Context {
+    open fun editorContext(attachedId: String? = aiAttachedId): EditorActionRegistry.Context {
         EditorActionRegistry.documentOverride = { session?.document().orEmpty() }
         val view = timeline
         return EditorActionRegistry.Context(
@@ -867,6 +885,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             }.orEmpty(),
             selectedId = selected,
             selectedIds = chosen.orEmpty().toList(),
+            attachedId = attachedId,
             playheadSeconds = playhead.toDouble() / 1_000_000.0,
             clipJson = view?.rows?.flatMap { row -> row.clips }.orEmpty().associate { c ->
                 c.id to (runCatching { JSONObject(c.json) }.getOrNull() ?: JSONObject())

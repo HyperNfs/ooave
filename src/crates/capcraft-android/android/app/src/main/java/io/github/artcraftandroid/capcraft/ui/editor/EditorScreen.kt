@@ -476,6 +476,9 @@ private fun PlayBar(vm: EditorViewModel) {
                     )
                 }
             }
+            Box(Modifier.size(36.dp).clickable { vm.openAi(sel?.id) }, contentAlignment = Alignment.Center) {
+                Glyph(LucideIcons.Sparkles, Palette.DockText, size = 22.dp, description = "AI assistant")
+            }
             Box(Modifier.size(36.dp).clickable(enabled = canUndo) { vm.stop(); vm.step(back = true) }, contentAlignment = Alignment.Center) {
                 Glyph(LucideIcons.Undo2, if (canUndo) Palette.DockText else Palette.Disabled, size = 23.dp, description = "Undo")
             }

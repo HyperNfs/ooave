@@ -35,6 +35,8 @@ object EditorActionRegistry {
         val tracks: List<AiEditPlanner.TrackInfo> = emptyList(),
         val selectedId: String? = null,
         val selectedIds: List<String> = emptyList(),
+        /** Object explicitly attached to the AI panel; takes precedence for “this/it/attached”. */
+        val attachedId: String? = null,
         val playheadSeconds: Double = 0.0,
         val clipJson: Map<String, JSONObject> = emptyMap(),
         val timelineExtra: JSONObject = JSONObject(),
@@ -56,6 +58,12 @@ object EditorActionRegistry {
     )
 
     val actions: List<String> = EditorCapabilityCatalog.actions
+
+    /** Native clip properties that accept editable keys; kept in sync with canonicalProperty. */
+    val animatableProperties: List<String> = listOf(
+        "scale", "offsetX", "offsetY", "rotation", "opacity", "volume",
+        "maskX", "maskY", "maskWidth", "maskHeight", "maskRotation", "maskRoundness", "maskFeather",
+    )
 
     /** JVM unit tests have no loaded JNI library; inject package metadata there. */
     internal data class Param(val key: String, val label: String, val min: Double, val max: Double, val default: Double, val step: Double, val unit: String)
@@ -770,7 +778,7 @@ object EditorActionRegistry {
             "scale_y", "scaley" -> "scale"
             else -> throw IllegalArgumentException("Unsupported key property: $name")
         }
-        require(normalised in setOf("scale", "offsetX", "offsetY", "rotation", "opacity", "volume", "maskX", "maskY", "maskWidth", "maskHeight", "maskRotation", "maskRoundness", "maskFeather"))
+        require(normalised in animatableProperties)
         return normalised
     }
 
@@ -1255,6 +1263,7 @@ object EditorActionRegistry {
         tracks = context.tracks,
         selectedId = context.selectedId,
         selectedIds = context.selectedIds,
+        attachedId = context.attachedId,
     )
 
     private fun colour(value: String): String {

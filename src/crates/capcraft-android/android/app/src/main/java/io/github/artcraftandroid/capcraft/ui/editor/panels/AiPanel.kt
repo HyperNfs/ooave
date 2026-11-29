@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.artcraftandroid.capcraft.ai.edits.EditorActionRegistry
 import io.github.artcraftandroid.capcraft.ai.edits.EditorCapabilityCatalog
+import io.github.artcraftandroid.capcraft.engine.NativeAnimations
 import io.github.artcraftandroid.capcraft.settings.AiProviderRepository
 import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
@@ -43,7 +44,7 @@ import org.json.JSONObject
 
 /** Provider-independent AI sheet. Every edit goes through the editor action registry. */
 @Composable
-fun AiPanel(vm: EditorViewModel) {
+fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
     val context = LocalContext.current
     val provider = remember { AiProviderRepository(context).active() }
     val mcpTools = remember { io.github.artcraftandroid.capcraft.mcp.McpServerRepository(context).cachedTools() }
@@ -52,7 +53,20 @@ fun AiPanel(vm: EditorViewModel) {
     var pendingCall by remember { mutableStateOf<JSONObject?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var attachedId by remember { mutableStateOf(initialAttachedId) }
     val scope = rememberCoroutineScope()
+    fun describe(id: String?): String {
+        val clip = id?.let(vm::clip) ?: return "No object attached"
+        return when (clip.kind.lowercase()) {
+            "text" -> "Selected: Text — ${clip.name.ifBlank { clip.text }}"
+            "image" -> "Selected: Image — ${clip.name}"
+            "audio" -> "Selected: Audio — ${clip.name}"
+            "shape" -> "Selected: Shape — ${clip.name}"
+            "caption" -> "Selected: Caption — ${clip.name}"
+            "layer", "overlay" -> "Selected: Overlay — ${clip.name}"
+            else -> "Selected: ${clip.kind.replaceFirstChar { it.uppercase() }} clip — ${clip.name}"
+        }
+    }
 
     fun snapshot(): JSONObject {
         val view = vm.timeline
@@ -86,6 +100,19 @@ fun AiPanel(vm: EditorViewModel) {
             .put("playhead_seconds", vm.playhead.toDouble() / 1_000_000.0)
             .put("selected_id", vm.selected ?: JSONObject.NULL)
             .put("selected_ids", JSONArray(vm.chosen.orEmpty()))
+            .put("attached", attachedId?.let { id ->
+                val c = vm.clip(id)
+                JSONObject().put("id", id).put("kind", c?.kind?.toString()).put("name", c?.name ?: "")
+                    .put("json", c?.json?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() } ?: JSONObject())
+                    .put("track_id", c?.trackId ?: "")
+                    .put("start_seconds", (c?.startUs ?: 0L).toDouble() / 1_000_000.0)
+                    .put("duration_seconds", (c?.durationUs ?: 0L).toDouble() / 1_000_000.0)
+                    .put("keys_seconds", JSONArray(c?.keysUs?.map { us -> us / 1_000_000.0 }.orEmpty()))
+                    .put("animatable_properties", JSONArray(EditorActionRegistry.animatableProperties))
+                    .put("animation_state", vm.session?.extra(NativeAnimations.ANIMATIONS_KEY).orEmpty().let { raw ->
+                        runCatching { JSONObject(raw).optJSONObject(id) ?: JSONObject() }.getOrDefault(JSONObject())
+                    })
+            } ?: JSONObject.NULL)
             .put("actions", JSONArray(EditorActionRegistry.actions))
             .put("action_schemas", EditorCapabilityCatalog.catalogueJson())
             .put("mcp_tools", JSONArray().also { a -> mcpTools.forEach { a.put(it.toJson()) } })
@@ -107,6 +134,7 @@ fun AiPanel(vm: EditorViewModel) {
         }
         val request = JSONObject()
             .put("timeline", snapshot())
+            .put("attached", attachedId ?: JSONObject.NULL)
             .put("request", words)
             .toString()
         scope.launch {
@@ -173,6 +201,25 @@ fun AiPanel(vm: EditorViewModel) {
     PanelFrame("AI assistant", vm, tall = true) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text("Using ${provider?.name ?: "no provider"}. Configure in Settings > AI & Providers.", style = Type.Tiny)
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(describe(attachedId), style = Type.Small, modifier = Modifier.weight(1f))
+                if (attachedId != null) {
+                    Box(Modifier.clip(RoundedCornerShape(6.dp)).background(Palette.Card).clickable(enabled = proposal == null && !busy) {
+                        attachedId = null; vm.setAiTarget(null, false)
+                    }.padding(horizontal = 10.dp, vertical = 6.dp)) { Text("Remove", style = Type.Tiny) }
+                }
+            }
+            val targets = vm.timeline?.rows?.flatMap { it.clips }.orEmpty().take(12)
+            if (targets.isNotEmpty() && proposal == null && !busy) {
+                Spacer(Modifier.height(6.dp))
+                Text("Target: \${describe(attachedId)}", style = Type.Tiny)
+                targets.forEach { clip ->
+                    Box(Modifier.fillMaxWidth().clickable {
+                        attachedId = clip.id; vm.setAiTarget(clip.id, false)
+                    }.padding(vertical = 4.dp)) { Text(describe(clip.id), style = Type.Tiny) }
+                }
+            }
             Spacer(Modifier.height(8.dp))
             Text("No frames or audio are sent. Only the timeline summary, action catalogue${if (mcpTools.isEmpty()) "" else " and MCP tool schemas"} and your prompt.", style = Type.Tiny)
             Spacer(Modifier.height(12.dp))
@@ -254,6 +301,8 @@ private fun systemPrompt(): String = """
     only read-only MCP tools can be proposed without further approval, and MCP calls do not edit the timeline directly. Use native actions for edits.
     The user sees and approves every proposed edit before anything is applied.
     General editing knowledge is searchable: call list_editing_topics, search_editing_knowledge with a query, or get_editing_article with an id. It includes executable recipes for zooms, animation, flashes, overlays, tracks, grading and audio. Retrieve the matching recipe before meaningful edits; native capability schemas remain the source of truth.
+    If an object is attached in the request, it is the exact target of this/it/its/attached. Inspect that object's native JSON and keys before planning. Use its id explicitly when available.
+    For video scale animation use set_keyframe_sequence with property 'scale', the video's real id, and absolute at_seconds values inside the clip; native keys are created with setClipKey. A text animation does not prove video animation; verify the native property and target.
     For a multi-part request, inspect first (inspect_timeline/analyze_timeline/inspect_project), retrieve knowledge when the technique is non-trivial, choose concrete ids/seconds, then return ONE batch. Do not put a read-only action in the same batch as edits that depend on its result. If information is missing, reply with clarify and a question instead of guessing.
     Available capabilities:
     ${EditorCapabilityCatalog.promptSummary()}

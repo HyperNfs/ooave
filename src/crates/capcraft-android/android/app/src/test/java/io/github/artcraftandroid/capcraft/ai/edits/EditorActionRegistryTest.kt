@@ -46,6 +46,26 @@ class EditorActionRegistryTest {
     }
 
     @Test
+    fun videoScaleAnimationUsesAttachedClipAndNativeScaleKeys() {
+        val attached = context.copy(selectedId = "c3", attachedId = "c2")
+        val call = JSONObject().put("action", "set_keyframe_sequence").put("arguments", JSONObject()
+            .put("clip_id", "this").put("property", "scale")
+            .put("keys", JSONArray()
+                .put(JSONObject().put("at_seconds", 8.0).put("value", 1.0))
+                .put(JSONObject().put("at_seconds", 9.5).put("value", 1.3))))
+        val result = EditorActionRegistry.execute("set_keyframe_sequence", call.getJSONObject("arguments"), attached)
+        assertTrue(result.error, result.ok)
+        assertEquals(2, result.commands.size)
+        result.commands.forEach { command ->
+            assertEquals("setClipKey", command.getString("op"))
+            assertEquals("c2", command.getString("clipId"))
+            assertEquals("scale", command.getString("property"))
+        }
+        assertEquals(1.0, result.commands[0].getDouble("value"), 0.0001)
+        assertEquals(1.3, result.commands[1].getDouble("value"), 0.0001)
+    }
+
+    @Test
     fun batchIsValidatedAtomically() {
         val batch = JSONArray()
             .put(JSONObject().put("action", "move_clips").put("arguments", JSONObject().put("clips", JSONArray().put("c2")).put("delta_seconds", 1)))

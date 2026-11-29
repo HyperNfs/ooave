@@ -23,6 +23,8 @@ object AiEditPlanner {
         val tracks: List<TrackInfo>,
         val selectedId: String? = null,
         val selectedIds: List<String> = emptyList(),
+        /** The object explicitly attached to the AI panel, if any. */
+        val attachedId: String? = null,
     )
 
     sealed interface Result {
@@ -32,8 +34,10 @@ object AiEditPlanner {
 
     fun select(context: Context, reference: String?): Selection {
         val ref = reference?.trim().orEmpty()
-        if (ref.isEmpty() || ref.equals("selected", true) || ref.equals("this", true) || ref.equals("it", true)) {
-            val id = context.selectedId
+        val attached = ref.isEmpty() || ref.equals("this", true) || ref.equals("it", true) ||
+            ref.equals("attached", true) || ref.equals("attached object", true)
+        if (attached || ref.equals("selected", true)) {
+            val id = if (attached) (context.attachedId ?: context.selectedId) else context.selectedId
                 ?: return Selection.NeedClarification("Select a clip first, or name the clip you mean.")
             return context.clips.firstOrNull { it.id == id }
                 ?.let { Selection.Found(it) }
