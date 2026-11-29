@@ -164,7 +164,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                     })
             } ?: JSONObject.NULL)
             .put("attachments", JSONArray(attachments.map { it.json() }))
-            .put("has_youtube_url", hasYouTubeUrl(words))
+            .put("has_youtube_url", hasYouTubeUrl(prompt))
             .put("clip_context", clipContext)
             .put("actions", JSONArray(EditorActionRegistry.actions))
             .put("action_schemas", if (full) EditorCapabilityCatalog.catalogueJson() else JSONObject())
@@ -431,7 +431,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                             attachments += AiAttachment(
                                 id = "a-${System.currentTimeMillis()}-$index", uri = uri, name = name,
                                 isVideo = video, durationMs = duration,
-                                role = AiAttachment.Role.REFERENCE_VIDEO
+                                role = AiAttachment.Role.REFERENCE_VIDEO,
                                 thumbnail = thumb, imageBytes = bytes,
                             )
                         }
