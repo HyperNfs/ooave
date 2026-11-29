@@ -49,7 +49,9 @@ class AiEditPlannerTest {
         val result = AiEditPlanner.planMove(attached, listOf("this"), null, 10.0, null, null, null)
         val edit = (result as AiEditPlanner.Result.Edit).edit as AiEdit.MoveClips
         assertEquals("c2", edit.moves.single().clipId)
-        assertEquals(12.0, edit.moves.single().startSeconds, 0.0001)
+        assertEquals(10.0, edit.moves.single().startSeconds, 0.0001)
+        val itResult = AiEditPlanner.planTransform(attached, "it", false, null, null, 1.2, null, null, null, null, null)
+        assertEquals("c2", ((itResult as AiEditPlanner.Result.Edit).edit as AiEdit.SetClipTransform).clipId)
     }
 
     @Test
