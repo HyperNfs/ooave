@@ -130,9 +130,11 @@ fun AiPanel(vm: EditorViewModel) {
                         client.initialize()
                         val output = client.call(toolName, a.optJSONObject("arguments") ?: JSONObject())
                         call to EditorActionRegistry.Result(true, feedback = output.take(8_000))
+                    } else if (call.optString("action") == "batch") {
+                        val calls = call.optJSONObject("arguments")?.optJSONArray("calls") ?: JSONArray()
+                        call to vm.validateEditorActions(calls)
                     } else {
-                        val validated = EditorActionRegistry.executeBatch(JSONArray().put(call), vm.editorContext())
-                        call to validated
+                        call to vm.validateEditorActions(JSONArray().put(call))
                     }
                 }
             }
@@ -153,7 +155,10 @@ fun AiPanel(vm: EditorViewModel) {
             prompt = ""
             return
         }
-        vm.runEditorActions(JSONArray().put(call)) { applied ->
+        val calls = if (call.optString("action") == "batch")
+            call.optJSONObject("arguments")?.optJSONArray("calls") ?: JSONArray()
+        else JSONArray().put(call)
+        vm.runEditorActions(calls) { applied ->
             if (applied.ok) {
                 vm.message = "Applied AI edit"
             } else {

@@ -54,6 +54,17 @@ class EditorCapabilityCatalogTest {
     }
 
     @Test
+    fun batchReportsEachFailingAction() {
+        val calls = JSONArray()
+            .put(JSONObject().put("action", "inspect_timeline").put("arguments", JSONObject()))
+            .put(JSONObject().put("action", "not_a_real_action").put("arguments", JSONObject()))
+        val result = EditorActionRegistry.executeBatch(calls, context)
+        assertFalse(result.ok)
+        assertTrue(result.error!!.contains("Action 2"))
+        assertTrue(result.error!!.contains("not_a_real_action"))
+    }
+
+    @Test
     fun keyframesUseNativePropertiesAndEasing() {
         val key = EditorActionRegistry.execute("set_clip_key", JSONObject()
             .put("clip_id", "c1").put("property", "opacity").put("at_seconds", 6.0)

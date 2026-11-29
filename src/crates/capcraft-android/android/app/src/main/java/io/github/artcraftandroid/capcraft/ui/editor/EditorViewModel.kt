@@ -883,6 +883,10 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         )
     }
 
+    /** Validated AI action batch; callers may reuse this preflight to preview plans. */
+    fun validateEditorActions(calls: JSONArray): EditorActionRegistry.Result =
+        EditorActionRegistry.executeBatch(calls, editorContext())
+
     /** Validates AI/MCP actions and applies only native commands through one undo step. */
     fun runEditorActions(calls: JSONArray, onResult: (EditorActionRegistry.Result) -> Unit) {
         val result = EditorActionRegistry.executeBatch(calls, editorContext())
