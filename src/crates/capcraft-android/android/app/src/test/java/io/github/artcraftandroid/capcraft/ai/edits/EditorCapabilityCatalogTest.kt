@@ -34,6 +34,7 @@ class EditorCapabilityCatalogTest {
             "list_speech_models", "run_speech_job", "inspect_footage", "inspect_project", "match_loudness", "track_object", "track_camera",
             "add_clips_in_sequence", "replace_clip_media", "at_beat", "duck_volume",
             "set_clip_name", "set_clip_crop", "set_muted", "set_preserve_pitch", "set_flip", "set_audio_stream", "clear_text",
+            "analyze_timeline",
         )))
         assertTrue(EditorCapabilityCatalog.find("setclipkey")?.name == "set_clip_key")
         assertFalse(EditorCapabilityCatalog.nativeOps.contains("matchClip"))
@@ -52,6 +53,16 @@ class EditorCapabilityCatalogTest {
         assertTrue(result.feedback.contains("t2"))
         assertTrue(result.feedback.contains("\"clip_count\":2"))
         EditorActionRegistry.documentOverride = null
+    }
+
+    @Test
+    fun timelineAnalysisFindsOverlapsAndGaps() {
+        val result = EditorActionRegistry.execute("analyze_timeline", JSONObject(), context)
+        assertTrue(result.ok)
+        val analysis = JSONObject(result.feedback)
+        assertEquals(2, analysis.getInt("clip_count"))
+        assertEquals(1, analysis.getJSONArray("overlaps").length())
+        assertTrue(analysis.getJSONArray("gaps").length() > 0)
     }
 
     @Test

@@ -159,6 +159,7 @@ object EditorActionRegistry {
             "set_clip_stabilize" -> setStabilize(args, context)
             "add_cutout_stroke" -> addCutoutStroke(args, context)
             "inspect_timeline" -> Result(true, feedback = describeTimeline(context))
+            "analyze_timeline" -> Result(true, feedback = analyzeTimeline(context).toString())
             "inspect_project" -> Result(true, feedback = inspectProject())
             "inspect_footage" -> inspectFootage(args, context)
             "select_clip" -> selectClip(args, context)
@@ -208,7 +209,7 @@ object EditorActionRegistry {
         if (action == "select_clip") args.optionalString("clip_id") else null
 
     private fun actionIsSideEffect(action: String) = action !in setOf(
-        "inspect_timeline", "select_clip", "list_capabilities", "describe_capability", "explain",
+        "inspect_timeline", "analyze_timeline", "select_clip", "list_capabilities", "describe_capability", "explain",
         "list_editing_topics", "search_editing_knowledge", "get_editing_article",
         "list_animations", "list_effect_packages", "mcp_call",
         "list_speech_models", "run_speech_job", "inspect_footage", "inspect_project", "match_loudness", "at_beat",
@@ -372,6 +373,39 @@ object EditorActionRegistry {
         }.joinToString(", ")
         val selected = listOfNotNull(context.selectedId, *context.selectedIds.toTypedArray()).distinct().joinToString(", ")
         return "Tracks: $tracks. Clips: ${clips.ifEmpty { "none" }}. Selected: ${selected.ifEmpty { "none" }}. Playhead ${fmt(context.playheadSeconds)}s."
+    }
+
+    /** Read-only overlap/empty-span map; seconds only, no guessed frames. */
+    private fun analyzeTimeline(context: Context): JSONObject {
+        val overlaps = JSONArray()
+        val gaps = JSONArray()
+        val groups = context.clips.groupBy { it.trackId }
+        for ((trackId, clips) in groups) {
+            val ordered = clips.sortedBy { it.startSeconds }
+            for (i in 1 until ordered.size) {
+                val prev = ordered[i - 1]
+                val next = ordered[i]
+                val prevEnd = prev.startSeconds + prev.durationSeconds
+                if (next.startSeconds < prevEnd - 1e-6) overlaps.put(JSONObject()
+                    .put("track_id", trackId).put("a", prev.id).put("b", next.id)
+                    .put("from", fmt(next.startSeconds)).put("to", fmt(prevEnd)))
+                else if (next.startSeconds > prevEnd + 1e-6) gaps.put(JSONObject()
+                    .put("track_id", trackId).put("from", fmt(prevEnd)).put("to", fmt(next.startSeconds)))
+            }
+        }
+        val main = context.tracks.firstOrNull { it.kind.equals("main", true) }?.id
+        val mainStart = main?.let { groups[it]?.minOfOrNull { clip -> clip.startSeconds } }
+        val mainEnd = main?.let { groups[it]?.maxOfOrNull { clip -> clip.startSeconds + clip.durationSeconds } }
+        if (mainStart != null && mainStart > 1e-6) gaps.put(JSONObject().put("track_id", main).put("from", 0.0).put("to", fmt(mainStart)))
+        return JSONObject()
+            .put("track_count", context.tracks.size)
+            .put("clip_count", context.clips.size)
+            .put("selected", JSONArray(context.selectedIds.ifEmpty { listOfNotNull(context.selectedId) }))
+            .put("playhead_seconds", context.playheadSeconds)
+            .put("timeline_start_seconds", mainStart ?: 0.0)
+            .put("timeline_end_seconds", mainEnd ?: 0.0)
+            .put("overlaps", overlaps)
+            .put("gaps", gaps)
     }
 
     private fun selectClip(args: JSONObject, context: Context): Result {
