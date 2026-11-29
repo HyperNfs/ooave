@@ -862,7 +862,8 @@ object EditorActionRegistry {
 
     private fun patchText(field: String, args: JSONObject, context: Context): Result {
         val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
-        val value = args.optionalString(field) ?: throw IllegalArgumentException("$field is required")
+        val value = args.optionalString(field) ?: args.optionalString("value")
+            ?: throw IllegalArgumentException("$field is required")
         return Result(true, listOf(cmd("updateClip").put("clipId", clip.id).put("patch", JSONObject().put(field, value))), "Sets ${clip.id} $field.")
     }
 
@@ -1092,7 +1093,7 @@ object EditorActionRegistry {
             val crop = args.optJSONObject("crop") ?: args
             val result = JSONObject()
             for (field in listOf("left", "top", "right", "bottom")) {
-                if (crop.has(field)) result.put(field, args.number(field, 0.0).coerceIn(0.0, 1.0))
+                if (crop.has(field)) result.put(field, crop.number(field, 0.0).coerceIn(0.0, 1.0))
             }
             result
         }
