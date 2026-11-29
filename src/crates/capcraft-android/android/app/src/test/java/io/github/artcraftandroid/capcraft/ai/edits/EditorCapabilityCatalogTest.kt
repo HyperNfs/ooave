@@ -34,7 +34,7 @@ class EditorCapabilityCatalogTest {
             "list_speech_models", "run_speech_job", "inspect_footage", "inspect_project", "match_loudness", "track_object", "track_camera",
             "add_clips_in_sequence", "replace_clip_media", "at_beat", "duck_volume",
             "set_clip_name", "set_clip_crop", "set_muted", "set_preserve_pitch", "set_flip", "set_audio_stream", "clear_text",
-            "analyze_timeline",
+            "analyze_timeline", "duplicate_clip",
         )))
         assertTrue(EditorCapabilityCatalog.find("setclipkey")?.name == "set_clip_key")
         assertFalse(EditorCapabilityCatalog.nativeOps.contains("matchClip"))
@@ -150,6 +150,20 @@ class EditorCapabilityCatalogTest {
             .put("clip_id", "c1").put("media_id", "m9"), context)
         assertTrue(replace.ok)
         assertEquals("replaceClipMedia", replace.commands.single().optString("op"))
+    }
+
+    @Test
+    fun deferredClipActionsResolveAndValidate() {
+        val duplicate = EditorActionRegistry.execute("duplicate_clip", JSONObject().put("clip_id", "c1"), context)
+        assertTrue(duplicate.ok)
+        assertTrue(duplicate.commands.isEmpty())
+        assertEquals(EditorActionRegistry.Deferred.Kind.DUPLICATE, duplicate.deferred?.kind)
+        assertEquals("c1", duplicate.deferred?.call?.optString("clip_id"))
+        val freeze = EditorActionRegistry.execute("freeze_frame", JSONObject()
+            .put("clip_id", "c1").put("at_seconds", 6.0), context)
+        assertTrue(freeze.ok)
+        assertEquals(EditorActionRegistry.Deferred.Kind.FREEZE, freeze.deferred?.kind)
+        assertEquals(6_000_000L, freeze.deferred?.call?.optLong("at_us"))
     }
 
     @Test

@@ -915,6 +915,17 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                     .onSuccess { v -> v?.let { timeline = it; scheduleSave() }; message = "Loudness matched" }
                     .onFailure { fail(it) } }
             }
+            EditorActionRegistry.Deferred.Kind.DUPLICATE -> {
+                val id = deferred.call.optString("clip_id")
+                edit(select = { it.createdId.ifEmpty { id } }) { duplicate(id) }
+                message = "Duplicated clip"
+            }
+            EditorActionRegistry.Deferred.Kind.FREEZE -> {
+                val id = deferred.call.optString("clip_id")
+                val atUs = deferred.call.optLong("at_us")
+                edit(select = { it.createdId.ifEmpty { id } }) { freeze(id, atUs) }
+                message = "Froze frame"
+            }
         }
     }
 

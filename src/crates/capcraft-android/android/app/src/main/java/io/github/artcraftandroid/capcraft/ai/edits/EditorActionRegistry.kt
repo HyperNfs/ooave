@@ -27,7 +27,7 @@ object EditorActionRegistry {
 
     /** Work that cannot be expressed as a native command; the panel dispatches it and reports completion. */
     data class Deferred(val kind: Kind, val call: JSONObject) {
-        enum class Kind { AI_JOB, LOUDNESS }
+        enum class Kind { AI_JOB, LOUDNESS, DUPLICATE, FREEZE }
     }
 
     data class Context(
@@ -176,6 +176,15 @@ object EditorActionRegistry {
             "set_volume" -> setVolume(args, context)
             "set_fade" -> setFade(args, context)
             "duck_volume" -> duckVolume(args, context)
+            "duplicate_clip" -> {
+                val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+                Result(true, feedback = "Duplicating ${clip.id}...", deferred = Deferred(Deferred.Kind.DUPLICATE, JSONObject().put("clip_id", clip.id)))
+            }
+            "freeze_frame" -> {
+                val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+                val at = (args.number("at_seconds", clip.startSeconds + clip.durationSeconds / 2.0) * 1_000_000.0).toLong()
+                Result(true, feedback = "Freezing a frame of ${clip.id}...", deferred = Deferred(Deferred.Kind.FREEZE, JSONObject().put("clip_id", clip.id).put("at_us", at)))
+            }
             else -> Result(false, error = "Unsupported action: $action")
         }
     } catch (e: IllegalArgumentException) {
@@ -213,7 +222,7 @@ object EditorActionRegistry {
         "list_editing_topics", "search_editing_knowledge", "get_editing_article",
         "list_animations", "list_effect_packages", "mcp_call",
         "list_speech_models", "run_speech_job", "inspect_footage", "inspect_project", "match_loudness", "at_beat",
-        "track_object", "track_camera",
+        "track_object", "track_camera", "duplicate_clip", "freeze_frame",
     )
 
     private fun inspectProject(): String {
