@@ -16,12 +16,18 @@ object EditorActionRegistry {
         val commands: List<JSONObject> = emptyList(),
         val feedback: String = "",
         val error: String? = null,
+        val deferred: Deferred? = null,
     ) {
         fun toJson(): JSONObject = JSONObject()
             .put("ok", ok)
             .put("commands", JSONArray(commands))
             .put("feedback", feedback)
             .put("error", error ?: JSONObject.NULL)
+    }
+
+    /** Work that cannot be expressed as a native command; the panel dispatches it and reports completion. */
+    data class Deferred(val kind: Kind, val call: JSONObject) {
+        enum class Kind { AI_JOB, LOUDNESS }
     }
 
     data class Context(
@@ -125,9 +131,14 @@ object EditorActionRegistry {
             "reattach_audio" -> idCommand("reattachAudio", args, context, "Reattaches audio.")
             "set_beats" -> setBeats(args, context)
             "detect_beats" -> detectBeats(args, context)
-            "match_loudness" -> matchLoudness(args, context)
+            "match_loudness" -> {
+                val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+                Result(true, feedback = "Matching other clips to ${clip.id}...",
+                    deferred = Deferred(Deferred.Kind.LOUDNESS, JSONObject().put("clip_id", clip.id).put("on", args.optBoolean("on", true))))
+            }
             "list_speech_models" -> listSpeechModels(args)
-            "run_speech_job" -> Result(true, feedback = "The AI panel will start this native speech job in the background.")
+            "run_speech_job" -> Result(true, feedback = "The AI panel will start this native speech job in the background.",
+                deferred = Deferred(Deferred.Kind.AI_JOB, args))
             "set_timeline_background" -> setTimelineBackground(args)
             "set_timeline_linkage" -> setTimelineLinkage(args)
             "set_canvas" -> setCanvas(args, context)
@@ -166,6 +177,7 @@ object EditorActionRegistry {
         if (calls.length() > 50) return Result(false, error = "At most 50 actions per batch")
         val commands = mutableListOf<JSONObject>()
         val feedback = mutableListOf<String>()
+        var deferred: Deferred? = null
         for (i in 0 until calls.length()) {
             val call = calls.getJSONObject(i)
             val result = execute(call.optString("action"), call.optJSONObject("arguments") ?: JSONObject(), context)
@@ -175,8 +187,9 @@ object EditorActionRegistry {
             }
             commands.addAll(result.commands)
             feedback.add(result.feedback)
+            result.deferred?.let { deferred = it }
         }
-        return Result(true, commands, feedback.joinToString(" "))
+        return Result(true, commands, feedback.joinToString(" "), deferred = deferred)
     }
 
     /** Selection is UI state, not a native command; executed only after all edits commit. */
@@ -910,13 +923,6 @@ object EditorActionRegistry {
                 args.optInt("frames", 12))
         } else AiFootageEvidence.pack(path, context.projectPath, atUs)
         return Result(true, feedback = pack.toString())
-    }
-
-    private fun matchLoudness(args: JSONObject, context: Context): Result {
-        val match = context.matchLoudness ?: throw IllegalArgumentException("Loudness matching is unavailable")
-        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
-        match(clip.id, args.optBoolean("on", true))
-        return Result(true, feedback = "Matched other clips to ${clip.id} through the native loudness engine.")
     }
 
     private fun listSpeechModels(args: JSONObject): Result {

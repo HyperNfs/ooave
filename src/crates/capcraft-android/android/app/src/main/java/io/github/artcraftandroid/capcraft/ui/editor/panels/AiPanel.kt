@@ -153,14 +153,6 @@ fun AiPanel(vm: EditorViewModel) {
             prompt = ""
             return
         }
-        if (call.optString("action") == "run_speech_job") {
-            vm.runAiSpeechJob(call)
-            vm.message = "Native job started"
-            proposal = null
-            pendingCall = null
-            prompt = ""
-            return
-        }
         vm.runEditorActions(JSONArray().put(call)) { applied ->
             if (applied.ok) {
                 vm.message = "Applied AI edit"

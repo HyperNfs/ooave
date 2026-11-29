@@ -81,12 +81,11 @@ class EditorActionRegistryTest {
     }
 
     @Test
-    fun matchLoudnessUsesNativeCallback() {
-        var matched: Pair<String, Boolean>? = null
-        val withMatch = context.copy(matchLoudness = { id, on -> matched = id to on })
-        val result = EditorActionRegistry.execute("match_loudness", JSONObject().put("clip_id", "c2").put("on", true), withMatch)
+    fun matchLoudnessIsDeferred() {
+        val result = EditorActionRegistry.execute("match_loudness", JSONObject().put("clip_id", "c2").put("on", true), context)
         assertTrue(result.ok)
-        assertEquals("c2" to true, matched)
+        assertEquals(EditorActionRegistry.Deferred.Kind.LOUDNESS, result.deferred?.kind)
+        assertEquals("c2", result.deferred?.call?.optString("clip_id"))
     }
 
     @Test

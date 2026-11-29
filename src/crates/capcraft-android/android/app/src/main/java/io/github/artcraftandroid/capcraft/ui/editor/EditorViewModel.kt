@@ -897,7 +897,21 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         }
         val payload = JSONArray().also { array -> result.commands.forEach { array.put(it) } }.toString()
         edit(select = { v -> selection ?: v.createdId.ifEmpty { null } }) { applyBatch(payload) }
+        result.deferred?.let { runDeferred(it) }
         onResult(result)
+    }
+
+    private fun runDeferred(deferred: EditorActionRegistry.Deferred) {
+        when (deferred.kind) {
+            EditorActionRegistry.Deferred.Kind.AI_JOB -> runAiSpeechJob(JSONObject().put("arguments", deferred.call))
+            EditorActionRegistry.Deferred.Kind.LOUDNESS -> {
+                val id = deferred.call.optString("clip_id")
+                val on = deferred.call.optBoolean("on", true)
+                viewModelScope.launch { withContext(Threads.commands) { runCatching { session?.matchLoudness(id, on) } }
+                    .onSuccess { v -> v?.let { timeline = it; scheduleSave() }; message = "Loudness matched" }
+                    .onFailure { fail(it) } }
+            }
+        }
     }
 
     /** Starts a long native speech/tracking job requested by AI. The engine applies the result through its own native session. */
