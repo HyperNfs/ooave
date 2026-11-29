@@ -19,7 +19,6 @@ import io.github.artcraftandroid.capcraft.ai.edits.AiAsyncJobs
 import io.github.artcraftandroid.capcraft.ai.edits.EditorActionRegistry
 import io.github.artcraftandroid.capcraft.core.clearPlayback
 import io.github.artcraftandroid.capcraft.core.detectBeats
-import io.github.artcraftandroid.capcraft.core.matchLoudness
 import io.github.artcraftandroid.capcraft.core.isPlaying
 import io.github.artcraftandroid.capcraft.core.pause
 import io.github.artcraftandroid.capcraft.core.play
