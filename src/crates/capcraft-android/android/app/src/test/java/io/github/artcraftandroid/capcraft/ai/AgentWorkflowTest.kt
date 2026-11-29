@@ -1,5 +1,6 @@
 package io.github.artcraftandroid.capcraft.ai
 
+import io.github.artcraftandroid.capcraft.ai.edits.AiActionCodec
 import io.github.artcraftandroid.capcraft.ai.edits.EditorActionRegistry
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
