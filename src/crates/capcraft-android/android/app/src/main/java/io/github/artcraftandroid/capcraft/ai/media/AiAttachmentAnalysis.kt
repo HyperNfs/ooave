@@ -24,9 +24,10 @@ object AiAttachmentAnalysis {
             .put("attachment_uri", uri.toString())
             .put("duration_seconds", durationMs / 1000.0)
         try {
-            val copied = context.contentResolver.openInputStream(uri)?.use { input ->
+            val opened = context.contentResolver.openInputStream(uri)?.use { input ->
                 file.outputStream().use { input.copyTo(it, 1 shl 16) }
-            } == true && file.length() > 0
+            } != null
+            val copied = opened && file.length() > 0
             if (!copied) {
                 analysis.put("analysis_failed", true)
                 analysis.put("error", "Media could not be opened from the Android picker URI")
