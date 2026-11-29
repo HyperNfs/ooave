@@ -266,6 +266,10 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
             error = "Add a provider in Settings > AI & Providers"
             return
         }
+        if (config?.apiKey.isNullOrBlank()) {
+            error = "The selected provider has no API key. Add it in Settings > AI & Providers."
+            return
+        }
         error = null
         proposal = null
         pendingCall = null
