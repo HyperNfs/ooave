@@ -164,6 +164,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                     })
             } ?: JSONObject.NULL)
             .put("attachments", JSONArray(attachments.map { it.json() }))
+            .put("has_youtube_url", hasYouTubeUrl(words))
             .put("clip_context", clipContext)
             .put("actions", JSONArray(EditorActionRegistry.actions))
             .put("action_schemas", if (full) EditorCapabilityCatalog.catalogueJson() else JSONObject())
@@ -269,7 +270,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
         pendingCall = null
         busy = true
         val snapshot = snapshot(full = mode == AiMode.LARGE)
-        val hasYouTube = Regex("""https?://(?:www\.)?(?:youtu\.be|youtube\.com)/""").containsMatchIn(words)
+        val hasYouTube = hasYouTubeUrl(words)
         val request = JSONObject()
             .put("timeline", snapshot)
             .put("request", words)
@@ -331,7 +332,11 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                         maxRounds = if (mode == AiMode.LARGE) 8 else 2,
                         onFinalReply = { lastReply ->
                             val parsed = runCatching { AiActionCodec.parse(lastReply) }.getOrNull()
-                            if (parsed != null) {
+                            val name = parsed?.optString("action").orEmpty()
+                            if (parsed != null && name.isNotBlank() &&
+                                !name.equals("done", true) && !name.equals("clarify", true) &&
+                                !AiActionCodec.isMcp(parsed)
+                            ) {
                                 AgentEngine.Outcome(
                                     calls = AiActionCodec.callsOf(parsed),
                                     plan = EditingPlan.from(lastReply),
@@ -426,11 +431,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                             attachments += AiAttachment(
                                 id = "a-${System.currentTimeMillis()}-$index", uri = uri, name = name,
                                 isVideo = video, durationMs = duration,
-                                role = when {
-                                    video -> AiAttachment.Role.REFERENCE_VIDEO
-                                    prompt.contains("screenshot", true) -> AiAttachment.Role.SCREENSHOT
-                                    else -> AiAttachment.Role.REFERENCE_IMAGE
-                                },
+                                role = AiAttachment.Role.REFERENCE_VIDEO
                                 thumbnail = thumb, imageBytes = bytes,
                             )
                         }
@@ -616,6 +617,9 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
         }
     }
 }
+
+private fun hasYouTubeUrl(text: String): Boolean =
+    Regex("""https?://(?:www\.)?(?:youtu\.be|youtube\.com)/""").containsMatchIn(text)
 
 private fun systemPrompt(mode: AiMode, autoApply: Boolean): String = """
     You are an editor AI for ooave. Reply with ONLY a JSON call: {"action":"NAME","arguments":{...}} or {"action":"batch","arguments":{"calls":[...]}}.
