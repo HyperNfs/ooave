@@ -1,5 +1,9 @@
 package io.github.artcraftandroid.capcraft.ui.editor.panels
 
+import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,7 +14,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -19,6 +25,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -27,14 +34,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import io.github.artcraftandroid.capcraft.ai.AgentEngine
+import io.github.artcraftandroid.capcraft.ai.AgentQueue
+import io.github.artcraftandroid.capcraft.ai.EditOperation
+import io.github.artcraftandroid.capcraft.ai.EditingPlan
+import io.github.artcraftandroid.capcraft.ai.edits.AiActionCodec
 import io.github.artcraftandroid.capcraft.ai.edits.EditorActionRegistry
 import io.github.artcraftandroid.capcraft.ai.edits.EditorCapabilityCatalog
+import io.github.artcraftandroid.capcraft.ai.media.AiAttachment
+import io.github.artcraftandroid.capcraft.ai.media.AiMediaAnalysis
+import io.github.artcraftandroid.capcraft.ai.providers.OpenAiCompatibleProvider
 import io.github.artcraftandroid.capcraft.engine.NativeAnimations
+import io.github.artcraftandroid.capcraft.settings.AiMode
+import io.github.artcraftandroid.capcraft.settings.AiModeSettings
 import io.github.artcraftandroid.capcraft.settings.AiProviderRepository
+import io.github.artcraftandroid.capcraft.ui.Glyph
+import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
+import io.github.artcraftandroid.capcraft.ui.common.MediaKinds
+import io.github.artcraftandroid.capcraft.ui.common.MediaPick
 import io.github.artcraftandroid.capcraft.ui.editor.EditorViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -46,15 +69,32 @@ import org.json.JSONObject
 @Composable
 fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
     val context = LocalContext.current
-    val provider = remember { AiProviderRepository(context).active() }
+    val providers = remember { AiProviderRepository(context).list() }
+    val modeRepo = remember { AiModeSettings(context) }
+    val modeState = remember { mutableStateOf(modeRepo.load()) }
+    val modeConfig = modeState.value
+    val mode = modeConfig.mode
+    val config = modeRepo.providerFor(modeConfig, mode, providers) ?: providers.firstOrNull()
     val mcpTools = remember { io.github.artcraftandroid.capcraft.mcp.McpServerRepository(context).cachedTools() }
     var prompt by remember { mutableStateOf("") }
     var proposal by remember { mutableStateOf<EditorActionRegistry.Result?>(null) }
     var pendingCall by remember { mutableStateOf<JSONObject?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var analysis by remember { mutableStateOf<String?>(null) }
+    var queue by remember { mutableStateOf<List<AgentQueue.Item>>(emptyList()) }
+    var queueRunning by remember { mutableStateOf(false) }
+    var queueCancelled by remember { mutableStateOf(false) }
     var attachedId by remember { mutableStateOf(initialAttachedId) }
+    val attachments = remember { mutableStateListOf<AiAttachment>() }
     val scope = rememberCoroutineScope()
+
+    fun updateConfig(change: (io.github.artcraftandroid.capcraft.settings.AiModeConfig) -> io.github.artcraftandroid.capcraft.settings.AiModeConfig) {
+        val next = change(modeState.value)
+        modeState.value = next
+        modeRepo.save(next)
+    }
+
     fun describe(id: String?): String {
         val clip = id?.let(vm::clip) ?: return "No object attached"
         return when (clip.kind.lowercase()) {
@@ -68,7 +108,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
         }
     }
 
-    fun snapshot(): JSONObject {
+    fun snapshot(full: Boolean): JSONObject {
         val view = vm.timeline
         val rows = JSONArray()
         view?.rows?.forEach { row ->
@@ -93,7 +133,16 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                 .put("muted", row.muted).put("visible", row.visible).put("all_videos", row.allVideos)
                 .put("clips", clips))
         }
+        val relevant = if (full) view?.rows?.flatMap { it.clips }.orEmpty() else
+            view?.rows?.flatMap { it.clips }.orEmpty().filter { it.id == attachedId || it.id == vm.selected }
+        val clipContext = JSONArray(relevant.map { c ->
+            JSONObject().put("id", c.id).put("kind", c.kind.toString()).put("name", c.name)
+                .put("path", c.path).put("media_id", c.mediaId)
+                .put("duration_seconds", c.durationUs / 1_000_000.0)
+                .put("json", runCatching { JSONObject(c.json) }.getOrNull() ?: JSONObject())
+        })
         return JSONObject()
+            .put("mode", mode.name)
             .put("name", view?.name ?: "")
             .put("width", view?.width ?: 0).put("height", view?.height ?: 0)
             .put("duration_seconds", (view?.durationUs ?: 0L).toDouble() / 1_000_000.0)
@@ -105,6 +154,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                 JSONObject().put("id", id).put("kind", c?.kind?.toString()).put("name", c?.name ?: "")
                     .put("json", c?.json?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() } ?: JSONObject())
                     .put("track_id", c?.trackId ?: "")
+                    .put("path", c?.path ?: "")
                     .put("start_seconds", (c?.startUs ?: 0L).toDouble() / 1_000_000.0)
                     .put("duration_seconds", (c?.durationUs ?: 0L).toDouble() / 1_000_000.0)
                     .put("keys_seconds", JSONArray(c?.keysUs?.map { us -> us / 1_000_000.0 }.orEmpty()))
@@ -113,145 +163,339 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                         runCatching { JSONObject(raw).optJSONObject(id) ?: JSONObject() }.getOrDefault(JSONObject())
                     })
             } ?: JSONObject.NULL)
+            .put("attachments", JSONArray(attachments.map { it.json() }))
+            .put("clip_context", clipContext)
             .put("actions", JSONArray(EditorActionRegistry.actions))
-            .put("action_schemas", EditorCapabilityCatalog.catalogueJson())
-            .put("mcp_tools", JSONArray().also { a -> mcpTools.forEach { a.put(it.toJson()) } })
-            .put("rows", rows)
+            .put("action_schemas", if (full) EditorCapabilityCatalog.catalogueJson() else JSONObject())
+            .put("mcp_tools", JSONArray().also { a -> if (full) mcpTools.forEach { a.put(it.toJson()) } })
+            .put("rows", if (full) rows else JSONArray())
+    }
+
+    fun analyzeRequest() {
+        if (busy) return
+        error = null
+        busy = true
+        scope.launch(Dispatchers.IO) {
+            val out = JSONObject()
+            runCatching {
+                val clips = vm.timeline?.rows?.flatMap { it.clips }.orEmpty()
+                val targets = when {
+                    prompt.contains("track", true) -> {
+                        val id = attachedId?.let { vm.rowOf(it)?.trackId } ?: vm.selected?.let { vm.rowOf(it)?.trackId }
+                        val found = clips.filter { id != null && it.trackId == id }
+                        if (found.isEmpty()) clips else found
+                    }
+                    prompt.contains("entire video", true) || prompt.contains("whole video", true) ||
+                        prompt.contains("all footage", true) || mode == AiMode.LARGE -> {
+                        if (attachments.any { it.isVideo }) clips else if (attachedId != null) clips.filter { it.id == attachedId } else clips
+                    }
+                    else -> clips.filter { it.id == attachedId || it.id == vm.selected }
+                }
+                out.put("scope_clips", JSONArray(targets.map { it.id }))
+                out.put("media", JSONArray(targets.filter { it.path.isNotBlank() }.take(12).map { c ->
+                    AiMediaAnalysis.analyze(c.path, vm.path, c.mediaDurationUs.coerceAtLeast(c.durationUs))
+                }))
+                out.put("timeline", JSONArray().also { a ->
+                    EditorActionRegistry.execute("analyze_timeline", JSONObject(), vm.editorContext(attachedId))
+                        .feedback.let { runCatching { a.put(JSONObject(it)) }.getOrElse { _ -> a.put(it) } }
+                })
+                attachments.filter { it.isVideo }.take(4).forEach { item ->
+                    val resolver = context.contentResolver
+                    val temp = java.io.File.createTempFile("ooave-ref-", ".bin", context.cacheDir)
+                    runCatching {
+                        item.uri.let { uri -> resolver.openInputStream(uri)?.use { input -> temp.outputStream().use { input.copyTo(it, 1 shl 16) } } }
+                        if (temp.length() > 0) out.put("reference_videos", JSONArray().put(
+                            JSONObject().put("attachment_id", item.id).put("analysis",
+                                AiMediaAnalysis.analyze(temp.absolutePath, vm.path, 0L)),
+                        ))
+                    }
+                    temp.delete()
+                }
+            }.onFailure { out.put("error", it.message ?: "Analysis failed") }
+            withContext(Dispatchers.Main) {
+                analysis = out.toString(2)
+                busy = false
+            }
+        }
     }
 
     fun ask() {
         val words = prompt.trim()
         if (words.isEmpty() || busy) return
+        if (config == null) {
+            error = "Add a provider in Settings > AI & Providers"
+            return
+        }
         error = null
         proposal = null
         pendingCall = null
         busy = true
-        val config = provider
-        if (config == null) {
-            error = "Add a provider in Settings > AI & Providers"
-            busy = false
-            return
-        }
+        val snapshot = snapshot(full = mode == AiMode.LARGE)
+        val hasYouTube = Regex("""https?://(?:www\.)?(?:youtu\.be|youtube\.com)/""").containsMatchIn(words)
         val request = JSONObject()
-            .put("timeline", snapshot())
-            .put("attached", attachedId ?: JSONObject.NULL)
+            .put("timeline", snapshot)
             .put("request", words)
+            .put("analysis", analysis?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject.NULL)
+            .put("youtube_urls", JSONArray(Regex("""https?://\S+""").findAll(words).map { it.value }.filter {
+                it.contains("youtu.be") || it.contains("youtube.com")
+            }.toList()))
             .toString()
+        val selectedImages = attachments.filter { !it.isVideo && it.imageBytes != null }.take(4)
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val raw = io.github.artcraftandroid.capcraft.ai.providers.OpenAiCompatibleProvider.chat(
-                        config, systemPrompt(), request,
+            val outcome = withContext(Dispatchers.IO) {
+                val sender = AgentEngine.ChatSender { messages ->
+                    OpenAiCompatibleProvider.chat(
+                        config,
+                        messages.mapIndexed { index, message ->
+                            OpenAiCompatibleProvider.ChatMessage(
+                                message.role, if (index == 0) systemPrompt(mode, modeConfig.autoApply) else message.content,
+                                if (index == messages.lastIndex) selectedImages.map { image ->
+                                    OpenAiCompatibleProvider.dataUrl(image.imageBytes!!)
+                                } else emptyList(),
+                            )
+                        },
+                        if (mode == AiMode.SMALL) 0.0 else 0.2,
                     )
-                    val call = parseActionCall(raw)
-                    if (call.optString("action") == "mcp_call") {
-                        val a = call.getJSONObject("arguments")
-                        val repo = io.github.artcraftandroid.capcraft.mcp.McpServerRepository(context)
-                        val id = a.optString("server_id")
-                        val server = repo.list().firstOrNull { it.id == id && it.enabled }
-                            ?: throw IllegalArgumentException("Unknown or disabled MCP server: $id")
-                        val toolName = a.optString("tool")
-                        val tool = repo.cachedTools().firstOrNull { it.name == toolName }
-                            ?: throw IllegalArgumentException("MCP tool not discovered: $toolName")
-                        if (!tool.readOnly) throw IllegalArgumentException("MCP tool $toolName is not read-only")
-                        val client = io.github.artcraftandroid.capcraft.mcp.McpClient(server, repo.token(id))
-                        client.initialize()
-                        val output = client.call(toolName, a.optJSONObject("arguments") ?: JSONObject())
-                        call to EditorActionRegistry.Result(true, feedback = output.take(8_000))
-                    } else if (call.optString("action") == "batch") {
-                        val calls = call.optJSONObject("arguments")?.optJSONArray("calls") ?: JSONArray()
-                        call to vm.validateEditorActions(calls)
-                    } else {
-                        call to vm.validateEditorActions(JSONArray().put(call))
-                    }
+                }
+                runCatching {
+                    val agent = AgentEngine.plan(sender, "", request, validate = { calls ->
+                        var result = vm.validateEditorActions(calls)
+                        if (!result.ok) return@plan result
+                        for (call in calls) {
+                            if (!AiActionCodec.isMcp(call)) continue
+                            val arguments = call.optJSONObject("arguments") ?: JSONObject()
+                            val repo = io.github.artcraftandroid.capcraft.mcp.McpServerRepository(context)
+                            val server = repo.list().firstOrNull { it.id == arguments.optString("server_id") && it.enabled }
+                                ?: return@plan EditorActionRegistry.Result(false, error = "Unknown MCP server")
+                            val tool = repo.cachedTools().firstOrNull { it.name == arguments.optString("tool") }
+                                ?: return@plan EditorActionRegistry.Result(false, error = "MCP tool not discovered")
+                            if (!tool.readOnly) return@plan EditorActionRegistry.Result(false, error = "MCP tool is not read-only")
+                            val client = io.github.artcraftandroid.capcraft.mcp.McpClient(server, repo.token(server.id))
+                            client.initialize()
+                            val output = client.call(tool.name, arguments.optJSONObject("arguments") ?: JSONObject())
+                            result = EditorActionRegistry.Result(true, feedback = (result.feedback + "\n" + output).take(8_000))
+                        }
+                        result
+                    })
+                    agent
                 }
             }
             busy = false
-            result.onSuccess { (call, validated) ->
-                pendingCall = call
-                proposal = validated
+            outcome.onSuccess { result ->
+                val plan = result.plan
+                if (mode == AiMode.LARGE && plan != null) {
+                    buildQueue(plan)
+                    if (modeConfig.autoApply && !hasYouTube) executeQueue()
+                }
+                if (result.error != null) {
+                    error = result.error
+                } else if (modeConfig.autoApply && !hasYouTube && plan == null && result.calls.length() > 0) {
+                    vm.runEditorActions(result.calls) { applied ->
+                        if (applied.ok) {
+                            vm.message = "Applied ${result.calls.length()} AI edit(s) autonomously"
+                            analysis = "Verified: ${applied.feedback}"
+                        } else error = applied.error
+                    }
+                } else if (plan == null && result.calls.length() > 0) {
+                    pendingCall = JSONObject().put("action", "batch").put("arguments", JSONObject().put("calls", result.calls))
+                    proposal = vm.validateEditorActions(result.calls)
+                }
             }.onFailure { error = it.message ?: "AI request failed" }
+        }
+    }
+
+    fun buildQueue(plan: EditingPlan) {
+        val prepared = AgentQueue.build(plan, vm)
+        queue = prepared
+        analysis = plan.objectives.ifBlank { "Editing plan" } + "\n" + prepared.joinToString("\n") {
+            "${it.operation.id}: ${it.operation.description} [${it.operation.status}] ${it.report ?: ""}"
+        }
+    }
+
+    fun executeQueue() {
+        if (queueRunning || queue.isEmpty()) return
+        queueRunning = true
+        queueCancelled = false
+        scope.launch {
+            val result = AgentQueue.executeAll(queue, vm, onProgress = { queue = it }, isCancelled = { queueCancelled })
+            queue = result
+            val failed = result.count { it.operation.status == EditOperation.Status.FAILED }
+            val cancelled = result.count { it.operation.status == EditOperation.Status.CANCELLED }
+            vm.message = when {
+                cancelled > 0 -> "AI queue cancelled after ${result.count { it.operation.status == EditOperation.Status.COMPLETED }} completed operations"
+                failed == 0 -> "AI edit queue completed (${result.size} operations)"
+                else -> "AI queue finished with $failed failures"
+            }
+            analysis = (analysis.orEmpty() + "\nFinal: ${result.count { it.operation.status == EditOperation.Status.COMPLETED }} completed, $failed failed, ${result.count { it.operation.status == EditOperation.Status.SKIPPED }} skipped, $cancelled cancelled.").take(8000)
+            queueRunning = false
         }
     }
 
     fun apply() {
         val call = pendingCall ?: return
-        if (call.optString("action") == "mcp_call") {
+        val calls = AiActionCodec.callsOf(call)
+        if (calls.length() == 0) {
             vm.message = "MCP tool result reviewed"
             proposal = null
             pendingCall = null
             prompt = ""
             return
         }
-        val calls = if (call.optString("action") == "batch")
-            call.optJSONObject("arguments")?.optJSONArray("calls") ?: JSONArray()
-        else JSONArray().put(call)
         vm.runEditorActions(calls) { applied ->
             if (applied.ok) {
                 vm.message = "Applied AI edit"
-            } else {
-                error = applied.error
-            }
+                analysis = "Verified: ${applied.feedback}"
+            } else error = applied.error
         }
         proposal = null
         pendingCall = null
         prompt = ""
     }
 
+    fun pickAttachments() {
+        MediaPick.project = vm.path
+        MediaPick.open(
+            kinds = MediaKinds.BOTH,
+            multiple = true,
+            onPicked = { uris ->
+                scope.launch(Dispatchers.IO) {
+                    uris.forEachIndexed { index, uri ->
+                        val resolver = context.contentResolver
+                        val name = runCatching {
+                            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                                if (c.moveToFirst()) c.getString(0) else null
+                            }
+                        }.getOrNull() ?: uri.lastPathSegment ?: "media"
+                        val mime = resolver.getType(uri).orEmpty()
+                        val video = mime.startsWith("video/")
+                        val duration = runCatching {
+                            resolver.query(uri, arrayOf(android.provider.MediaStore.MediaColumns.DURATION), null, null, null)?.use { c ->
+                                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
+                            }
+                        }.getOrDefault(0L)
+                        val thumb = runCatching { resolver.loadThumbnail(uri, android.util.Size(160, 160), null) }.getOrNull()
+                        val bytes = if (!video) runCatching {
+                            resolver.openInputStream(uri)?.use { it.readBytes() }
+                        }.getOrNull() else null
+                        withContext(Dispatchers.Main) {
+                            attachments += AiAttachment(
+                                id = "a-${System.currentTimeMillis()}-$index", uri = uri, name = name,
+                                isVideo = video, durationMs = duration,
+                                role = when {
+                                    video -> AiAttachment.Role.REFERENCE_VIDEO
+                                    prompt.contains("screenshot", true) -> AiAttachment.Role.SCREENSHOT
+                                    else -> AiAttachment.Role.REFERENCE_IMAGE
+                                },
+                                thumbnail = thumb, imageBytes = bytes,
+                            )
+                        }
+                    }
+                }
+            },
+        )
+    }
+
     PanelFrame("AI assistant", vm, tall = true) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text("Using ${provider?.name ?: "no provider"}. Configure in Settings > AI & Providers.", style = Type.Tiny)
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(describe(attachedId), style = Type.Small, modifier = Modifier.weight(1f))
-                if (attachedId != null) {
-                    Box(Modifier.clip(RoundedCornerShape(6.dp)).background(Palette.Card).clickable(enabled = proposal == null && !busy) {
-                        attachedId = null; vm.setAiTarget(null, false)
-                    }.padding(horizontal = 10.dp, vertical = 6.dp)) { Text("Remove", style = Type.Tiny) }
+            Text("Mode", style = Type.Tiny)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(AiMode.SMALL to "Small — quick edits", AiMode.LARGE to "Large — full video").forEach { (value, label) ->
+                    Box(
+                        Modifier.clip(RoundedCornerShape(6.dp))
+                            .background(if (mode == value) Palette.Accent else Palette.Card)
+                            .clickable(enabled = !busy) { updateConfig { it.copy(mode = value) } }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) { Text(label, style = Type.Tiny, color = if (mode == value) Palette.OnAccent else Palette.Text) }
                 }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("Model: ${config?.name ?: "unavailable"} — ${config?.model ?: "add in Settings"}.", style = Type.Tiny)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (providers.take(4)).forEach { provider ->
+                    Text("${provider.name} (${provider.model})", style = Type.Tiny, color = Palette.Accent, modifier = Modifier.clickable {
+                        updateConfig { if (mode == AiMode.SMALL) it.copy(smallProviderId = provider.id) else it.copy(largeProviderId = provider.id) }
+                    })
+                }
+            }
+            Text("Auto-apply: ${if (modeConfig.autoApply) "on" else "approve each edit"}.", style = Type.Tiny)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Use", style = Type.Tiny, color = Palette.Accent, modifier = Modifier.clickable {
+                    config?.let { chosen -> updateConfig { if (mode == AiMode.SMALL) it.copy(smallProviderId = chosen.id) else it.copy(largeProviderId = chosen.id) } }
+                })
+                Text(if (modeConfig.autoApply) "Ask first" else "Auto-apply", style = Type.Tiny, color = Palette.Accent,
+                    modifier = Modifier.clickable { updateConfig { it.copy(autoApply = !it.autoApply) } })
+                Text(if (analysis == null) "Analyze scope" else "Analyze again", style = Type.Tiny, color = Palette.Accent,
+                    modifier = Modifier.clickable(enabled = !busy) { analyzeRequest() })
+            }
+            analysis?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(it.take(4_000), style = Type.Tiny)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(describe(attachedId), style = Type.Small)
+            if (attachedId != null) {
+                Box(Modifier.clip(RoundedCornerShape(6.dp)).background(Palette.Card).clickable(enabled = proposal == null && !busy) {
+                    attachedId = null; vm.setAiTarget(null, false)
+                }.padding(horizontal = 10.dp, vertical = 6.dp)) { Text("Remove", style = Type.Tiny) }
             }
             val targets = vm.timeline?.rows?.flatMap { it.clips }.orEmpty().take(12)
             if (targets.isNotEmpty() && proposal == null && !busy) {
                 Spacer(Modifier.height(6.dp))
-                Text("Target: \${describe(attachedId)}", style = Type.Tiny)
                 targets.forEach { clip ->
                     Box(Modifier.fillMaxWidth().clickable {
                         attachedId = clip.id; vm.setAiTarget(clip.id, false)
                     }.padding(vertical = 4.dp)) { Text(describe(clip.id), style = Type.Tiny) }
                 }
             }
+            if (attachments.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                attachments.forEach { item ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
+                        val bitmap = item.thumbnail
+                        if (bitmap != null) Image(bitmap.asImageBitmap(), contentDescription = null,
+                            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(4.dp)), contentScale = ContentScale.Crop)
+                        Text("${item.name} (${item.role.name.lowercase()}${if (item.isVideo) ", video" else ""})",
+                            style = Type.Tiny, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+                        Text("×", style = Type.Small, color = Palette.Danger, modifier = Modifier.clickable {
+                            attachments.remove(item)
+                        })
+                    }
+                }
+            }
             Spacer(Modifier.height(8.dp))
-            Text("No frames or audio are sent. Only the timeline summary, action catalogue${if (mcpTools.isEmpty()) "" else " and MCP tool schemas"} and your prompt.", style = Type.Tiny)
-            Spacer(Modifier.height(12.dp))
+            Text("Local analysis: frame sampling, scene-change hints and audio peaks. Frames go online only for a vision-capable model. Reference videos must be attached; a YouTube URL alone is not watched. Original recordings are never overwritten or published.", style = Type.Tiny)
             Box(
                 Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 160.dp)
                     .clip(RoundedCornerShape(8.dp)).background(Palette.Card).padding(12.dp),
             ) {
                 BasicTextField(
                     value = prompt,
-                    onValueChange = { prompt = it.take(1000) },
+                    onValueChange = { prompt = it.take(8000) },
                     textStyle = Type.Body.copy(color = Palette.Text),
                     cursorBrush = SolidColor(Palette.Accent),
                     decorationBox = { inner ->
                         Box {
-                            if (prompt.isEmpty()) Text("Ask for an edit, e.g. Move this text higher", style = Type.Small)
+                            if (prompt.isEmpty()) Text("Ask for an edit or paste a YouTube link", style = Type.Small)
                             inner()
                         }
                     },
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Box(
-                Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(8.dp))
-                    .background(if (busy || prompt.isBlank() || provider == null) Palette.Card else Palette.Accent)
-                    .clickable(enabled = !busy && prompt.isNotBlank() && provider != null) { ask() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    if (busy) "Thinking…" else "Ask AI",
-                    style = Type.BodyStrong,
-                    color = if (busy || prompt.isBlank() || provider == null) Palette.TextSecondary else Palette.OnAccent,
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Card)
+                    .clickable(enabled = !busy) { pickAttachments() }, contentAlignment = Alignment.Center) {
+                    Glyph(LucideIcons.Plus, Palette.Accent, size = 20.dp, description = "Attach image or video")
+                }
+                Box(
+                    Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(8.dp))
+                        .background(if (busy || prompt.isBlank() || config == null) Palette.Card else Palette.Accent)
+                        .clickable(enabled = !busy && prompt.isNotBlank() && config != null) { ask() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(if (busy) "Working…" else "Ask AI", style = Type.BodyStrong,
+                        color = if (busy || prompt.isBlank() || config == null) Palette.TextSecondary else Palette.OnAccent)
+                }
             }
             if (busy) {
                 Spacer(Modifier.height(8.dp))
@@ -260,6 +504,28 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
             error?.let {
                 Spacer(Modifier.height(12.dp))
                 Text(it, style = Type.Small.copy(color = Palette.Danger))
+            }
+            if (queue.isNotEmpty()) {
+                var queueNotice by remember { mutableStateOf("") }
+                Spacer(Modifier.height(10.dp))
+                Text("Editing queue — ${queue.count { it.operation.status == EditOperation.Status.COMPLETED }}/${queue.size} completed", style = Type.BodyStrong)
+                queue.forEach { item ->
+                    Text("${item.operation.id}: ${item.operation.description} — ${item.operation.status}${item.operation.error?.let { e -> ": $e" }.orEmpty()}", style = Type.Tiny)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (queueRunning) "Running…" else "Execute all", style = Type.Tiny, color = Palette.Accent,
+                        modifier = Modifier.clickable(enabled = !queueRunning && queue.any { it.operation.status == EditOperation.Status.READY }) {
+                            queueNotice = "Running"; executeQueue()
+                        })
+                    Text("Pause", style = Type.Tiny, color = Palette.Accent, modifier = Modifier.clickable(enabled = queueRunning) { queueCancelled = true; queueNotice = "Paused after the current operation" })
+                    Text("Cancel", style = Type.Tiny, color = Palette.Danger, modifier = Modifier.clickable { queueCancelled = true; queueNotice = "Cancelled" })
+                    Text("Retry failed", style = Type.Tiny, color = Palette.Accent, modifier = Modifier.clickable(enabled = !queueRunning) {
+                        queue = queue.map { item -> if (item.operation.status == EditOperation.Status.FAILED || item.operation.status == EditOperation.Status.CANCELLED) item.copy(operation = item.operation.copy(status = EditOperation.Status.READY, error = null)) else item }
+                        queueNotice = "Failed operations requeued"
+                    })
+                    Text("Clear", style = Type.Tiny, color = Palette.Accent, modifier = Modifier.clickable(enabled = !queueRunning) { queue = emptyList() })
+                }
+                if (queueNotice.isNotBlank()) Text(queueNotice, style = Type.Tiny)
             }
             proposal?.let { edit ->
                 Spacer(Modifier.height(14.dp))
@@ -282,52 +548,21 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
     }
 }
 
-private fun systemPrompt(): String = """
-    You are an editor AI for ooave. You can see a JSON summary of the editable timeline.
-    You cannot see frames or hear audio. Never invent visual details. inspect_footage reports local decode/audio peaks; with window_seconds it reports brightness and large-change hints only; none of it is visual recognition.
-    Use inspect_timeline for the active editable tracks/clips, analyze_timeline for overlaps/empty spans/bounds/empty tracks/selection info/audio relationships, and inspect_project for project-level facts (timelines, media bin, active id); then act through native tools.
-    Reply with ONLY a JSON call: {"action":"NAME","arguments":{...}}.
-    You may chain operations by returning {"action":"batch","arguments":{"calls":[{"action":"...","arguments":{}}, ...]}}. Each call is validated, then all native edits commit as one undo step.
-    For beat sync, call detect_beats then at_beat with an index; its at_seconds is descriptive only - use a concrete time in later calls.
-    Use native_command only for a listed native op and supply its native fields inside args.
-    References may be ids, names, visible text, "this" or "selected". "above"/"below" moves between tracks.
-    Positive delta_y moves down; negative moves up. Offsets are frame fractions.
-    Key times are absolute at_seconds converted by the registry to clip-local fractions.
-    Long-running native jobs: call list_speech_models if needed, then run_speech_job with job=auto_captions|auto_lyrics|speak_text|text_to_speech|isolate_voice|track_object|track_camera, validated model_id/voice when required, clip_id for clip jobs, at_seconds for speak_text. track_object makes a selected overlay follow the given x/y point (fractions) in the footage below; track_camera moves/zooms the selected video instead. These are patch/camera trackers, not generic object recognition. Jobs run in background and update the project when complete.
-    Effect and transition ids must come from the native catalogue; call list_effect_packages with kind effect|audio|transition before choosing an id. Use detect_beats for real beat marks, match_loudness to level clips, and duck_volume for timed volume dips at known beats; duck_volume is keyframe ducking, not automatic sidechain detection.
-    For real Animation tab presets call list_animations, then set_clip_animation; use keyframe actions for custom motion.
-    Multi-part requests need action batch; order operations by dependency (import, then place, then style/animate).
-    Connected MCP servers expose tools in mcp_tools. To call one, reply with {"action":"mcp_call","arguments":{"server_id":"...","tool":"...","arguments":{...}}};
-    only read-only MCP tools can be proposed without further approval, and MCP calls do not edit the timeline directly. Use native actions for edits.
-    The user sees and approves every proposed edit before anything is applied.
-    General editing knowledge is searchable: call list_editing_topics, search_editing_knowledge with a query, or get_editing_article with an id. It includes executable recipes for zooms, animation, flashes, overlays, tracks, grading and audio. Retrieve the matching recipe before meaningful edits; native capability schemas remain the source of truth.
-    If an object is attached in the request, it is the exact target of this/it/its/attached. Inspect that object's native JSON and keys before planning. Use its id explicitly when available.
-    For video scale animation use set_keyframe_sequence with property 'scale', the video's real id, and absolute at_seconds values inside the clip; native keys are created with setClipKey. A text animation does not prove video animation; verify the native property and target.
-    For a multi-part request, inspect first (inspect_timeline/analyze_timeline/inspect_project), retrieve knowledge when the technique is non-trivial, choose concrete ids/seconds, then return ONE batch. Do not put a read-only action in the same batch as edits that depend on its result. If information is missing, reply with clarify and a question instead of guessing.
+private fun systemPrompt(mode: AiMode, autoApply: Boolean): String = """
+    You are an editor AI for ooave. Reply with ONLY a JSON call: {"action":"NAME","arguments":{...}} or {"action":"batch","arguments":{"calls":[...]}}.
+    Validated native actions and their schemas are in the request. Never write project JSON or invent visual details.
+    ${if (mode == AiMode.SMALL) """
+    SMALL MODE: make the quickest correct edit to the attached/selected object. Inspect only what you need. Use concrete ids and absolute seconds. Do not write a long essay. Verify with a read-only action when follow-up work depends on the result.
+    """ else """
+    LARGE MODE: analyze the requested scope first (analyze_timeline/inspect_footage/inspect_project). Only local signals and timecoded hints are supplied; if frames are attached you may describe what is visibly present, otherwise never claim visual or speech understanding.
+    Make creative editorial decisions from actual evidence and the user's instruction: choose the strongest moments, remove gaps and pauses, keep visual continuity, vary pacing, and use transitions/effects/animations/text only where they improve the edit. Build an ordered batch; dependencies come first. Respect tracks not named in the request. Do not invent footage, events or copyrighted assets.
+    """}
+    Attached object in the request is the exact target of "this/it/attached"; use its id and native keys. For video scale keys use set_keyframe_sequence with property "scale" and absolute at_seconds.
+    Positive delta_y moves down; offsets are frame fractions. Multi-part requests use one batch of native actions. Read-only findings should be returned as a single read-only call, not mixed with edits that depend on them.
+    MCP calls must be read-only and use the listed mcp_tools; they never edit the timeline. For non-trivial techniques call search_editing_knowledge and follow the grounded recipe.
+    ${if (autoApply) "Automatic execution is on: the user will not approve individual calls, so be conservative and precise." else "The user approves every proposal before it is applied."}
+    LARGE MODE may instead return {"objectives":"...","scope":"...","operations":[{"id":"op-1","description":"...","target":"clip or track id","action":{"action":"NAME","arguments":{}},"depends_on":[],"verification":"..."}],"verification_notes":"..."}; the app turns this into a visible queue. If auto-apply is on and you return a plan, the app builds and executes it automatically; otherwise use Execute all in the queue.
+    If an attached YouTube URL cannot be inspected, say so in a clarify question with the question field; never substitute title, thumbnail or comments for video analysis. Offer an attached video file instead.
     Available capabilities:
     ${EditorCapabilityCatalog.promptSummary()}
 """.trimIndent()
-
-/** Converts model output into one registry call, accepting a few harmless wrapper shapes. */
-private fun parseActionCall(raw: String): JSONObject {
-    var text = raw.trim()
-    if (text.startsWith("```")) {
-        text = text.removePrefix("```json").removePrefix("```").substringBeforeLast("```").trim()
-    }
-    val root = JSONObject(text)
-    val action = root.optString("action").ifBlank { root.optString("tool") }
-    if (action.equals("clarify", true)) {
-        throw IllegalArgumentException(root.optString("question").ifBlank { "Which element do you mean?" })
-    }
-    require(action.isNotBlank()) { "AI did not name an action" }
-    val args = root.optJSONObject("arguments") ?: root.optJSONObject("args") ?: JSONObject(root.toString()).apply {
-        remove("action"); remove("tool"); remove("args"); remove("arguments"); remove("question")
-    }
-    return JSONObject().put("action", normalizeAction(action)).put("arguments", args)
-}
-
-private fun normalizeAction(name: String): String = when (name.lowercase()) {
-    "add_text" -> "add_text"
-    "set_clip_transform" -> "set_clip_transform"
-    else -> name.lowercase()
-}
