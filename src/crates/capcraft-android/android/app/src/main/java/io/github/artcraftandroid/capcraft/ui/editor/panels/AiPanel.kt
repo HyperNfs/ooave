@@ -284,10 +284,6 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
             busy = false
             outcome.onSuccess { result ->
                 val plan = result.plan
-                if (mode == AiMode.LARGE && plan != null) {
-                    buildQueue(plan)
-                    if (modeConfig.autoApply && !hasYouTube) executeQueue()
-                }
                 if (result.error != null) {
                     error = result.error
                 } else if (modeConfig.autoApply && !hasYouTube && plan == null && result.calls.length() > 0) {
@@ -297,7 +293,16 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                             analysis = "Verified: ${applied.feedback}"
                         } else error = applied.error
                     }
-                } else if (plan == null && result.calls.length() > 0) {
+                } else if (plan != null) {
+                    if (mode == AiMode.LARGE) {
+                        buildQueue(plan)
+                        if (modeConfig.autoApply && !hasYouTube) executeQueue()
+                    } else {
+                        val calls = org.json.JSONArray().also { array -> plan.operations.forEach { array.put(it.action) } }
+                        pendingCall = JSONObject().put("action", "batch").put("arguments", JSONObject().put("calls", calls))
+                        proposal = vm.validateEditorActions(calls)
+                    }
+                } else if (result.calls.length() > 0) {
                     pendingCall = JSONObject().put("action", "batch").put("arguments", JSONObject().put("calls", result.calls))
                     proposal = vm.validateEditorActions(result.calls)
                 }

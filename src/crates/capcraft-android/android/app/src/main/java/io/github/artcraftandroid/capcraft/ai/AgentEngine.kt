@@ -31,7 +31,7 @@ object AgentEngine {
     ): Outcome = withContext(Dispatchers.Default) {
         val conversation = mutableListOf(Message("system", system), Message("user", prompt))
         repeat(maxRetries + 1) {
-            val reply = sender(conversation.toList())
+            val reply = sender.send(conversation.toList())
             val plan = EditingPlan.from(reply)
             if (plan != null) return@withContext Outcome(messages = conversation, plan = plan)
             val call = runCatching { AiActionCodec.parse(reply) }.getOrNull()
