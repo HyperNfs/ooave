@@ -40,7 +40,9 @@ object AiSceneChanges {
     fun candidates(scores: FloatArray, floor: Float = 18f): List<Int> {
         if (scores.isEmpty()) return emptyList()
         val median = scores.sorted()[scores.size / 2]
-        val threshold = maxOf(floor, median * 2f)
-        return scores.mapIndexedNotNull { i, score -> if (score >= threshold) i + 1 else null }
+        val threshold = maxOf(floor, median)
+        val out = ArrayList<Int>()
+        for (i in scores.indices) if (scores[i] >= threshold) out.add(i + 1)
+        return out
     }
 }
