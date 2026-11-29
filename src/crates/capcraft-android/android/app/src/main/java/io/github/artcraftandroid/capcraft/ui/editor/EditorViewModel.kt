@@ -890,7 +890,13 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     /** Validates AI/MCP actions and applies only native commands through one undo step. */
     fun runEditorActions(calls: JSONArray, onResult: (EditorActionRegistry.Result) -> Unit) {
         val result = EditorActionRegistry.executeBatch(calls, editorContext())
-        if (!result.ok || result.commands.isEmpty()) {
+        if (!result.ok) {
+            onResult(result)
+            return
+        }
+        if (result.commands.isEmpty()) {
+            // Helper-only actions (duplicate/freeze/long jobs) have no command list.
+            result.deferred?.let { runDeferred(it) }
             onResult(result)
             return
         }
