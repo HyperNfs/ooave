@@ -46,7 +46,7 @@ class AiEditPlannerTest {
     @Test
     fun attachedObjectTakesPrecedenceForThisAndIt() {
         val attached = context.copy(selectedId = "c1", attachedId = "c2")
-        val result = AiEditPlanner.planMove(attached, listOf("this"), null, 10.0, null, null, null)
+        val result = AiEditPlanner.planMove(attached, listOf("this"), 10.0, null, null, null, null)
         val edit = (result as AiEditPlanner.Result.Edit).edit as AiEdit.MoveClips
         assertEquals("c2", edit.moves.single().clipId)
         assertEquals(10.0, edit.moves.single().startSeconds, 0.0001)
