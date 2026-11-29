@@ -110,6 +110,7 @@ object EditorCapabilityCatalog {
         cap("detach_audio", "audio", "Moves a video's sound to its own clip.", p("clip_id"), nativeOp = "detachAudio"),
         cap("reattach_audio", "audio", "Moves detached sound back into its video.", p("clip_id"), nativeOp = "reattachAudio"),
         cap("set_beats", "audio", "Stores beat marks for music synchronisation.", p("media_id", "string", true), p("marks", "array", true), nativeOp = "setTimelineExtra"),
+        cap("detect_beats", "audio", "Runs native onset detection on a clip and stores beat marks; use dense=true for more hits.", p("clip_id", "string"), p("dense", "boolean")),
         cap("set_timeline_background", "project", "Stores the frame background for the editor to read.", p("background", "object", true), p("value"), nativeOp = "setTimelineExtra", note = "Uses the app's active-timeline extra key so no timeline id is needed."),
         cap("set_timeline_linkage", "project", "Turns magnetic linkage on or off.", p("value", "boolean", true), nativeOp = "setTimelineExtra", note = "Uses the app's active-timeline extra key."),
         cap("set_text_style", "text", "Patches a title's editable style.", p("clip_id"), p("style", "object", true), p("merge"), nativeOp = "updateClip"),

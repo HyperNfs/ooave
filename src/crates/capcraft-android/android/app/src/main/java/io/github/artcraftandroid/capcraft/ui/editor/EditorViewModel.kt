@@ -17,6 +17,7 @@ import io.github.artcraftandroid.capcraft.core.RowView
 import io.github.artcraftandroid.capcraft.core.TimelineView
 import io.github.artcraftandroid.capcraft.ai.edits.EditorActionRegistry
 import io.github.artcraftandroid.capcraft.core.clearPlayback
+import io.github.artcraftandroid.capcraft.core.detectBeats
 import io.github.artcraftandroid.capcraft.core.isPlaying
 import io.github.artcraftandroid.capcraft.core.pause
 import io.github.artcraftandroid.capcraft.core.play
@@ -874,6 +875,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                     keysSeconds = c.keysUs.map { it / 1_000_000.0 },
                 )
             },
+            projectPath = path,
+            beatDetector = { file, project, from, to, dense -> detectBeats(file, project, from, to, dense) },
         )
     }
 

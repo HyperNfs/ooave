@@ -133,6 +133,23 @@ class NativeAnimationsTest {
     }
 
     @Test
+    fun nativeBeatDetectorStoresMarks() {
+        val withMusic = context().copy(
+            clipDetails = mapOf("c1" to EditorActionRegistry.ClipDetails(
+                mediaId = "m1", path = "/tmp/music.mp3", mediaDurationSeconds = 10.0,
+            )),
+        )
+        val found = EditorActionRegistry.execute("detect_beats", JSONObject().put("clip_id", "c1"),
+            withMusic.copy(beatDetector = { _, _, _, _, _ -> listOf(500_000L, 1_500_000L) }))
+        assertTrue(found.error, found.ok)
+        assertEquals("setTimelineExtra", found.commands.single().getString("op"))
+        assertEquals(2, found.commands.single().getJSONObject("value").getJSONArray("m1").length())
+        val empty = EditorActionRegistry.execute("detect_beats", JSONObject().put("clip_id", "c1"),
+            withMusic.copy(beatDetector = { _, _, _, _, _ -> emptyList() }))
+        assertFalse(empty.ok)
+    }
+
+    @Test
     fun wordRevealUsesNativeEffectPackage() {
         val applied = EditorActionRegistry.execute("set_clip_animation", JSONObject()
             .put("clip_id", "c1").put("part", "in").put("name", "Karaoke")

@@ -35,6 +35,8 @@ object EditorActionRegistry {
         val timelineId: String? = null,
         val rowFlags: List<RowFlags> = emptyList(),
         val clipDetails: Map<String, ClipDetails> = emptyMap(),
+        val projectPath: String = "",
+        val beatDetector: ((String, String, Long, Long, Boolean) -> List<Long>)? = null,
     )
 
     data class RowFlags(val muted: Boolean = false, val visible: Boolean = true, val allVideos: Boolean = false)
@@ -113,6 +115,7 @@ object EditorActionRegistry {
             "detach_audio" -> idCommand("detachAudio", args, context, "Detaches audio.")
             "reattach_audio" -> idCommand("reattachAudio", args, context, "Reattaches audio.")
             "set_beats" -> setBeats(args, context)
+            "detect_beats" -> detectBeats(args, context)
             "set_timeline_background" -> setTimelineBackground(args)
             "set_timeline_linkage" -> setTimelineLinkage(args)
             "set_canvas" -> setCanvas(args, context)
@@ -851,6 +854,24 @@ object EditorActionRegistry {
         val all = if (existing == null) JSONObject() else JSONObject(existing.toString())
         all.put(mediaId, array)
         return Result(true, listOf(cmd("setTimelineExtra").put("key", BEATS_KEY).put("value", all)), "Stores ${marks.length()} beat marks for $mediaId.")
+    }
+
+    private fun detectBeats(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val details = context.clipDetails[clip.id] ?: throw IllegalArgumentException("No media metadata for ${clip.id}")
+        val detector = context.beatDetector ?: throw IllegalArgumentException("Beat detection is unavailable")
+        require(details.path.isNotBlank()) { "${clip.id} has no source file" }
+        val speed = details.speed.takeIf { it > 0 } ?: 1.0
+        val endUs = if (details.mediaDurationSeconds > 0) (details.mediaDurationSeconds * 1_000_000).toLong() else
+            ((details.sourceStartSeconds + clip.durationSeconds * speed) * 1_000_000).toLong()
+        val detected = runCatching { detector(details.path, context.projectPath, 0L, endUs, args.optBoolean("dense")) }
+            .getOrElse { throw IllegalArgumentException("Could not read the sound: ${it.message}") }
+        require(detected.isNotEmpty()) { "No beats found" }
+        val marks = JSONArray(detected.sorted().map { it / 1_000_000.0 })
+        val all = JSONObject(context.timelineExtra.optJSONObject(BEATS_KEY)?.toString() ?: "{}")
+        all.put(details.mediaId, marks)
+        return Result(true, listOf(cmd("setTimelineExtra").put("key", BEATS_KEY).put("value", all)),
+            "Detected ${detected.size} beats in ${clip.id}.")
     }
 
     private fun setTimelineBackground(args: JSONObject): Result {
