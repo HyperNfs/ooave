@@ -392,7 +392,22 @@ object EditorActionRegistry {
                 else if (next.startSeconds > prevEnd + 1e-6) gaps.put(JSONObject()
                     .put("track_id", trackId).put("from", fmt(prevEnd)).put("to", fmt(next.startSeconds)))
             }
+            if (ordered.isEmpty()) gaps.put(JSONObject().put("track_id", trackId).put("from", 0.0).put("to", 0.0))
         }
+        val selectedClips = context.clips.filter { it.id == context.selectedId || context.selectedIds.contains(it.id) }
+        val selectionInfo = selectedClips.map { clip -> JSONObject()
+            .put("id", clip.id).put("track_id", clip.trackId)
+            .put("start", clip.startSeconds).put("end", clip.startSeconds + clip.durationSeconds)
+            .put("kind", clip.kind).put("text", clip.text) }
+        val audioRelationships = JSONArray()
+        for (video in context.clips.filter { it.kind.equals("video", true) }) {
+            val audio = context.clips.filter { it.kind.equals("audio", true) &&
+                it.startSeconds >= video.startSeconds - 1e-6 &&
+                it.startSeconds < video.startSeconds + video.durationSeconds }
+            if (audio.isNotEmpty()) audioRelationships.put(JSONObject()
+                .put("video", video.id).put("audio", JSONArray(audio.map { it.id })))
+        }
+        val emptyTracks = context.tracks.filter { !groups.containsKey(it.id) }.map { it.id }
         val main = context.tracks.firstOrNull { it.kind.equals("main", true) }?.id
         val mainStart = main?.let { groups[it]?.minOfOrNull { clip -> clip.startSeconds } }
         val mainEnd = main?.let { groups[it]?.maxOfOrNull { clip -> clip.startSeconds + clip.durationSeconds } }
@@ -406,6 +421,9 @@ object EditorActionRegistry {
             .put("timeline_end_seconds", mainEnd ?: 0.0)
             .put("overlaps", overlaps)
             .put("gaps", gaps)
+            .put("empty_tracks", JSONArray(emptyTracks))
+            .put("selection_info", JSONArray(selectionInfo))
+            .put("audio_relationships", audioRelationships)
     }
 
     private fun selectClip(args: JSONObject, context: Context): Result {

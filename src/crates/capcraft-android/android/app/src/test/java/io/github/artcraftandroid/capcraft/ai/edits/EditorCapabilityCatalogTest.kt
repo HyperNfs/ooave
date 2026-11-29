@@ -16,7 +16,7 @@ class EditorCapabilityCatalogTest {
     private val text = AiEditPlanner.ClipInfo("c1", "Title", "TARGET ACQUIRED", "text", "t1", 5.0, 3.0, 0.0, 0.4)
     private val context = EditorActionRegistry.Context(
         clips = listOf(text),
-        tracks = listOf(AiEditPlanner.TrackInfo("t1", "main", 0)),
+        tracks = listOf(AiEditPlanner.TrackInfo("t1", "main", 0), AiEditPlanner.TrackInfo("t2", "audio", 1)),
         selectedId = "c1",
         playheadSeconds = 6.0,
         clipJson = mapOf("c1" to JSONObject().put("videoEffects", JSONArray().put(JSONObject().put("id", "capcraft.glitch")))),
@@ -68,6 +68,8 @@ class EditorCapabilityCatalogTest {
         assertEquals(3, analysis.getInt("clip_count"))
         assertEquals(1, analysis.getJSONArray("overlaps").length())
         assertTrue(analysis.getJSONArray("gaps").length() > 0)
+        assertEquals(1, analysis.getJSONArray("empty_tracks").length())
+        assertEquals("t2", analysis.getJSONArray("empty_tracks").getString(0))
     }
 
     @Test
