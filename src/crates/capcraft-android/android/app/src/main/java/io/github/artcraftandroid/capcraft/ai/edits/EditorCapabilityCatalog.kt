@@ -119,6 +119,7 @@ object EditorCapabilityCatalog {
         cap("reattach_audio", "audio", "Moves detached sound back into its video.", p("clip_id"), nativeOp = "reattachAudio"),
         cap("set_beats", "audio", "Stores beat marks for music synchronisation.", p("media_id", "string", true), p("marks", "array", true), nativeOp = "setTimelineExtra"),
         cap("detect_beats", "audio", "Runs native onset detection on a clip and stores beat marks; use dense=true for more hits.", p("clip_id", "string"), p("dense", "boolean"), nativeOp = null),
+        cap("at_beat", "planning", "Returns at_seconds from stored beat marks; use in a batch after detect_beats.", p("clip_id", "string"), p("index", "integer", true), nativeOp = null),
         cap("match_loudness", "audio", "Brings other clips' sound to the selected clip's native measured loudness.", p("clip_id", "string"), p("on", "boolean"), nativeOp = null),
         cap("track_object", "tracking", "Makes an overlay follow a point in the native footage; x/y are fractions 0..1. Uses native patch tracking, not generic object detection.", p("clip_id", "string"), p("x", "number"), p("y", "number"), nativeOp = null),
         cap("track_camera", "tracking", "Native camera tracking keeps a point centred by moving and zooming the video; x/y fractions 0..1, zoom>=1.", p("clip_id", "string"), p("x", "number"), p("y", "number"), p("zoom", "number"), nativeOp = null),

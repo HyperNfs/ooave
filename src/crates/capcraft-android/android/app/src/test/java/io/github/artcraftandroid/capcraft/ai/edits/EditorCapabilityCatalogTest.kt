@@ -32,7 +32,7 @@ class EditorCapabilityCatalogTest {
             "add_media", "merge_clips", "detach_audio", "set_text_style", "native_command",
             "search_editing_knowledge", "get_editing_article", "mcp_call",
             "list_speech_models", "run_speech_job", "inspect_footage", "inspect_project", "match_loudness", "track_object", "track_camera",
-            "add_clips_in_sequence", "replace_clip_media",
+            "add_clips_in_sequence", "replace_clip_media", "at_beat",
         )))
         assertTrue(EditorCapabilityCatalog.find("setclipkey")?.name == "set_clip_key")
         assertFalse(EditorCapabilityCatalog.nativeOps.contains("matchClip"))
@@ -51,6 +51,17 @@ class EditorCapabilityCatalogTest {
         assertTrue(result.feedback.contains("t2"))
         assertTrue(result.feedback.contains("\"clip_count\":2"))
         EditorActionRegistry.documentOverride = null
+    }
+
+    @Test
+    fun atBeatReturnsStoredMark() {
+        val withBeats = context.copy(
+            clipDetails = mapOf("c1" to EditorActionRegistry.ClipDetails(mediaId = "m1", path = "/tmp/a.mp4")),
+            timelineExtra = JSONObject().put("capcraftBeats", JSONObject().put("m1", JSONArray(listOf(0.5, 1.25)))),
+        )
+        val result = EditorActionRegistry.execute("at_beat", JSONObject().put("index", 1), withBeats)
+        assertTrue(result.ok)
+        assertTrue(result.feedback.contains("1.25"))
     }
 
     @Test

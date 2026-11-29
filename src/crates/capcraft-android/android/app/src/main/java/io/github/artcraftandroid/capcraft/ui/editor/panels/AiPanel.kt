@@ -240,7 +240,8 @@ private fun systemPrompt(): String = """
     You cannot see frames or hear audio. Never invent visual details. inspect_footage reports local decode/audio peaks; with window_seconds it reports brightness and large-change hints only; none of it is visual recognition.
     Use inspect_timeline for the active editable tracks/clips and inspect_project for project-level facts (timelines, media bin, active id); then act through native tools.
     Reply with ONLY a JSON call: {"action":"NAME","arguments":{...}}.
-    You may chain operations by returning {"action":"batch","arguments":{"calls":[{"action":"...","arguments":{}}, ...]}}.
+    You may chain operations by returning {"action":"batch","arguments":{"calls":[{"action":"...","arguments":{}}, ...]}}. Each call is validated, then all native edits commit as one undo step.
+    For beat sync, call detect_beats then at_beat with an index; its at_seconds is descriptive only - use a concrete time in later calls.
     Use native_command only for a listed native op and supply its native fields inside args.
     References may be ids, names, visible text, "this" or "selected". "above"/"below" moves between tracks.
     Positive delta_y moves down; negative moves up. Offsets are frame fractions.

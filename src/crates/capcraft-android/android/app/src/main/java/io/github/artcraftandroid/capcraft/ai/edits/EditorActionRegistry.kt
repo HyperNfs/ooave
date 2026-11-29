@@ -131,6 +131,7 @@ object EditorActionRegistry {
             "reattach_audio" -> idCommand("reattachAudio", args, context, "Reattaches audio.")
             "set_beats" -> setBeats(args, context)
             "detect_beats" -> detectBeats(args, context)
+            "at_beat" -> atBeat(args, context)
             "match_loudness" -> {
                 val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
                 Result(true, feedback = "Matching other clips to ${clip.id}...",
@@ -200,7 +201,7 @@ object EditorActionRegistry {
         "inspect_timeline", "select_clip", "list_capabilities", "describe_capability", "explain",
         "list_editing_topics", "search_editing_knowledge", "get_editing_article",
         "list_animations", "list_effect_packages", "mcp_call",
-        "list_speech_models", "run_speech_job", "inspect_footage", "inspect_project", "match_loudness",
+        "list_speech_models", "run_speech_job", "inspect_footage", "inspect_project", "match_loudness", "at_beat",
         "track_object", "track_camera",
     )
 
@@ -923,6 +924,19 @@ object EditorActionRegistry {
                 args.optInt("frames", 12))
         } else AiFootageEvidence.pack(path, context.projectPath, atUs)
         return Result(true, feedback = pack.toString())
+    }
+
+    private fun atBeat(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val details = context.clipDetails[clip.id] ?: throw IllegalArgumentException("No media metadata for ${clip.id}")
+        val marks = context.timelineExtra.optJSONArray(BEATS_KEY)?.optJSONArray(0)
+            ?: context.timelineExtra.optJSONObject(BEATS_KEY)?.optJSONArray(details.mediaId)
+            ?: throw IllegalArgumentException("No beat marks for ${clip.id}; run detect_beats first")
+        val index = args.optInt("index", -1)
+        require(index in 0 until marks.length()) { "beat index must be 0..${marks.length() - 1}" }
+        val seconds = marks.getDouble(index)
+        return Result(true, feedback = JSONObject().put("at_seconds", seconds)
+            .put("beat_index", index).put("clip_id", clip.id).toString())
     }
 
     private fun listSpeechModels(args: JSONObject): Result {
