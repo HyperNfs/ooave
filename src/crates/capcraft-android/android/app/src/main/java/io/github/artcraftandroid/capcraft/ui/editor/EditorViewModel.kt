@@ -19,6 +19,7 @@ import io.github.artcraftandroid.capcraft.ai.edits.AiAsyncJobs
 import io.github.artcraftandroid.capcraft.ai.edits.EditorActionRegistry
 import io.github.artcraftandroid.capcraft.core.clearPlayback
 import io.github.artcraftandroid.capcraft.core.detectBeats
+import io.github.artcraftandroid.capcraft.core.matchLoudness
 import io.github.artcraftandroid.capcraft.core.isPlaying
 import io.github.artcraftandroid.capcraft.core.pause
 import io.github.artcraftandroid.capcraft.core.play
@@ -828,7 +829,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     }
 
     /** Current timeline as registry context, including multi-selection and playhead. */
-    fun editorContext(): EditorActionRegistry.Context {
+    open fun editorContext(): EditorActionRegistry.Context {
         val view = timeline
         return EditorActionRegistry.Context(
             clips = view?.rows?.flatMap { row -> row.clips.map { c ->
@@ -878,6 +879,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             },
             projectPath = path,
             beatDetector = { file, project, from, to, dense -> detectBeats(file, project, from, to, dense) },
+            matchLoudness = { id, on -> matchClipLoudness(id, on) },
         )
     }
 
@@ -916,6 +918,9 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         AiAsyncJobs.submit(viewModelScope, s, request, onDone = { view -> view?.let(::applyView) },
             onFailed = { failure -> message = failure })
     }
+
+    /** Matches clip loudness through the native audio engine. */
+    fun matchClipLoudness(clipId: String, on: Boolean) = edit { matchLoudness(clipId, on) }
 
     /** Adds a filter or effect layer at the playhead and selects it. */
     fun addLayer(effectId: String, name: String, durationUs: Long = 3_000_000) {

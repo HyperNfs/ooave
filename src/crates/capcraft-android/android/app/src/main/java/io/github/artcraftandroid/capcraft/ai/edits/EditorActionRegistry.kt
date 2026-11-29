@@ -37,6 +37,7 @@ object EditorActionRegistry {
         val clipDetails: Map<String, ClipDetails> = emptyMap(),
         val projectPath: String = "",
         val beatDetector: ((String, String, Long, Long, Boolean) -> List<Long>)? = null,
+        val matchLoudness: ((String, Boolean) -> Unit)? = null,
     )
 
     data class RowFlags(val muted: Boolean = false, val visible: Boolean = true, val allVideos: Boolean = false)
@@ -123,6 +124,7 @@ object EditorActionRegistry {
             "reattach_audio" -> idCommand("reattachAudio", args, context, "Reattaches audio.")
             "set_beats" -> setBeats(args, context)
             "detect_beats" -> detectBeats(args, context)
+            "match_loudness" -> matchLoudness(args, context)
             "list_speech_models" -> listSpeechModels(args)
             "run_speech_job" -> Result(true, feedback = "The AI panel will start this native speech job in the background.")
             "set_timeline_background" -> setTimelineBackground(args)
@@ -183,7 +185,7 @@ object EditorActionRegistry {
         "inspect_timeline", "select_clip", "list_capabilities", "describe_capability", "explain",
         "list_editing_topics", "search_editing_knowledge", "get_editing_article",
         "list_animations", "list_effect_packages", "mcp_call",
-        "list_speech_models", "run_speech_job",
+        "list_speech_models", "run_speech_job", "inspect_footage", "match_loudness",
     )
 
     private const val BEATS_KEY = "capcraftBeats"
@@ -878,6 +880,13 @@ object EditorActionRegistry {
         val atUs = (args.optDouble("at_seconds", clip.startSeconds) * 1_000_000.0).toLong().coerceAtLeast(0L)
         val pack = AiFootageEvidence.pack(path, context.projectPath, atUs)
         return Result(true, feedback = pack.toString())
+    }
+
+    private fun matchLoudness(args: JSONObject, context: Context): Result {
+        val match = context.matchLoudness ?: throw IllegalArgumentException("Loudness matching is unavailable")
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        match(clip.id, args.optBoolean("on", true))
+        return Result(true, feedback = "Matched other clips to ${clip.id} through the native loudness engine.")
     }
 
     private fun listSpeechModels(args: JSONObject): Result {

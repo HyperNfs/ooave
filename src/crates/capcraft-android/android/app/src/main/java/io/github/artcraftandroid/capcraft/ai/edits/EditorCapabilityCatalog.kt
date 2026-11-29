@@ -116,6 +116,7 @@ object EditorCapabilityCatalog {
         cap("reattach_audio", "audio", "Moves detached sound back into its video.", p("clip_id"), nativeOp = "reattachAudio"),
         cap("set_beats", "audio", "Stores beat marks for music synchronisation.", p("media_id", "string", true), p("marks", "array", true), nativeOp = "setTimelineExtra"),
         cap("detect_beats", "audio", "Runs native onset detection on a clip and stores beat marks; use dense=true for more hits.", p("clip_id", "string"), p("dense", "boolean")),
+        cap("match_loudness", "audio", "Brings other clips' sound to the selected clip's native measured loudness.", p("clip_id", "string"), p("on", "boolean"), nativeOp = null),
         cap("list_speech_models", "audio", "Lists native caption and voice models/voices with download state.", p("kind", "string", false, "caption|voice|both"), p("voices", "boolean"), nativeOp = null),
         cap("run_speech_job", "audio", "Starts a native background speech job; downloads/runs asynchronously.", p("job", "string", true, "auto_captions|auto_lyrics|text_to_speech|speak_text|isolate_voice"), p("clip_id", "string"), p("model_id", "string"), p("voice", "integer"), p("text", "string"), p("at_seconds", "number"), p("replace", "boolean"), p("on", "boolean"), nativeOp = null),
         cap("set_timeline_background", "project", "Stores the frame background for the editor to read.", p("background", "object", true), p("value"), nativeOp = "setTimelineExtra", note = "Uses the app's active-timeline extra key so no timeline id is needed."),

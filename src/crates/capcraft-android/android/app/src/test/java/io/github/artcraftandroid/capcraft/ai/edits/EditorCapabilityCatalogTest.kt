@@ -31,7 +31,7 @@ class EditorCapabilityCatalogTest {
             "remove_video_effect", "reorder_video_effect", "set_effect_param", "set_mask",
             "add_media", "merge_clips", "detach_audio", "set_text_style", "native_command",
             "search_editing_knowledge", "get_editing_article", "mcp_call",
-            "list_speech_models", "run_speech_job", "inspect_footage",
+            "list_speech_models", "run_speech_job", "inspect_footage", "match_loudness",
         )))
         assertTrue(EditorCapabilityCatalog.find("setclipkey")?.name == "set_clip_key")
         assertFalse(EditorCapabilityCatalog.nativeOps.contains("matchClip"))
