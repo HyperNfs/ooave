@@ -297,7 +297,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
             }
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
-                    fun validated(calls: JSONArray): EditorActionRegistry.Result {
+                    suspend fun validated(calls: JSONArray): EditorActionRegistry.Result {
                         var result = vm.validateEditorActions(calls)
                         if (!result.ok) return result
                         for (i in 0 until calls.length()) {
