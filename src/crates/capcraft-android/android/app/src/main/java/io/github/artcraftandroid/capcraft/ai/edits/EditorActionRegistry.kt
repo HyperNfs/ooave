@@ -56,6 +56,7 @@ object EditorActionRegistry {
     internal data class Package(val id: String, val name: String, val kind: String, val category: String,
         val shelves: List<String>, val intensity: String, val params: List<Param>)
     internal var packagesOverride: ((String) -> List<Package>)? = null
+    internal var documentOverride: (() -> String)? = null
 
     private fun nativePackages(kind: String): List<Package> = packagesOverride?.invoke(kind) ?: packages(kind).map { p ->
         Package(p.id, p.name, p.kind, p.category, p.shelves, p.intensity,
@@ -137,6 +138,7 @@ object EditorActionRegistry {
             "set_clip_stabilize" -> setStabilize(args, context)
             "add_cutout_stroke" -> addCutoutStroke(args, context)
             "inspect_timeline" -> Result(true, feedback = describeTimeline(context))
+            "inspect_project" -> Result(true, feedback = inspectProject())
             "inspect_footage" -> inspectFootage(args, context)
             "select_clip" -> selectClip(args, context)
             "add_text" -> addText(args, context)
@@ -185,9 +187,31 @@ object EditorActionRegistry {
         "inspect_timeline", "select_clip", "list_capabilities", "describe_capability", "explain",
         "list_editing_topics", "search_editing_knowledge", "get_editing_article",
         "list_animations", "list_effect_packages", "mcp_call",
-        "list_speech_models", "run_speech_job", "inspect_footage", "match_loudness",
+        "list_speech_models", "run_speech_job", "inspect_footage", "inspect_project", "match_loudness",
         "track_object", "track_camera",
     )
+
+    private fun inspectProject(): String {
+        val raw = documentOverride?.invoke() ?: return "Project document is unavailable."
+        val doc = runCatching { JSONObject(raw) }.getOrNull() ?: return "Project document could not be read."
+        val out = JSONObject()
+        val active = doc.optString("activeTimelineId")
+        out.put("active_timeline_id", active)
+        val timelines = doc.optJSONArray("timelines") ?: JSONArray()
+        out.put("timelines", JSONArray().also { list ->
+            for (i in 0 until timelines.length()) {
+                val t = timelines.optJSONObject(i) ?: continue
+                list.put(JSONObject().put("id", t.optString("id"))
+                    .put("name", t.optString("name", t.optString("id")))
+                    .put("active", t.optString("id") == active)
+                    .put("track_count", t.optJSONArray("tracks")?.length() ?: 0)
+                    .put("clip_count", t.optJSONArray("clips")?.length() ?: 0))
+            }
+        })
+        out.put("media_count", (doc.optJSONArray("media") ?: JSONArray()).length())
+        out.put("has_extra", doc.has("extra"))
+        return out.toString()
+    }
 
     private const val BEATS_KEY = "capcraftBeats"
 

@@ -829,6 +829,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
 
     /** Current timeline as registry context, including multi-selection and playhead. */
     open fun editorContext(): EditorActionRegistry.Context {
+        EditorActionRegistry.documentOverride = { session?.document().orEmpty() }
         val view = timeline
         return EditorActionRegistry.Context(
             clips = view?.rows?.flatMap { row -> row.clips.map { c ->

@@ -60,6 +60,7 @@ object EditorCapabilityCatalog {
         cap("inspect_timeline", "inspection", "Summarises clips, tracks, selection and playhead.", nativeOp = null),
         cap("inspect_footage", "inspection", "Checks local frames/audio peaks, or when window_seconds is set returns brightness and large-change hints from a local filmstrip; no frames are sent to the AI.", p("clip_id", "string"), p("at_seconds", "number"), p("window_seconds", "number"), p("frames", "integer"), nativeOp = null),
         cap("select_clip", "inspection", "Resolves a clip by id, name, visible text or selection.", p("clip_id", "string", true), nativeOp = null),
+        cap("inspect_project", "inspection", "Returns native project document metadata: timelines, tracks, media bin and app extras; no raw project edits.", nativeOp = null),
 
         // Keyframes and animation (highest priority)
         cap("set_clip_key", "keyframes", "Sets a key on a clip property at a timeline second with easing.", p("clip_id", "string"), p("property", "string", true), p("at_seconds", "number", true), p("value", "number", true), p("ease", "string|array"), nativeOp = "setClipKey"),
