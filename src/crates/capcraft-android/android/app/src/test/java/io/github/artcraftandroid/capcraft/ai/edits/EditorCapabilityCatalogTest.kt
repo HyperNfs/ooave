@@ -54,6 +54,21 @@ class EditorCapabilityCatalogTest {
     }
 
     @Test
+    fun textAndShapeAdditionsUseNativeStyleFields() {
+        val text = EditorActionRegistry.execute("add_text", JSONObject()
+            .put("text", "TARGET ACQUIRED").put("at_seconds", 5.0)
+            .put("font_family", "Hanken Grotesk").put("offset_y", -0.2), context)
+        assertTrue(text.error, text.ok)
+        val addText = text.commands.single()
+        assertEquals("Hanken Grotesk", addText.getJSONObject("style").getString("fontFamily"))
+        assertEquals(-0.2, addText.getDouble("offsetY"), 0.001)
+        val shape = EditorActionRegistry.execute("add_shape", JSONObject()
+            .put("shape", "circle").put("size", 0.4).put("stroke", "#ff0000"), context)
+        assertTrue(shape.error, shape.ok)
+        assertEquals(0.4, shape.commands.single().getJSONObject("style").getDouble("size"), 0.001)
+    }
+
+    @Test
     fun duckVolumeCreatesNativeVolumeKeys() {
         val result = EditorActionRegistry.execute("duck_volume", JSONObject()
             .put("clip_id", "c1").put("at_seconds", 6.0).put("duration_seconds", 1.0), context)

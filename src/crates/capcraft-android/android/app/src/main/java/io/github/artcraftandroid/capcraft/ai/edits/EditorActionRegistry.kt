@@ -384,8 +384,8 @@ object EditorActionRegistry {
         require(duration in 0.1..3_600.0) { "duration_seconds must be between 0.1 and 3600" }
         val style = JSONObject()
             .put("content", text)
-            .put("fontFamily", args.optionalString("font_family") ?: "Inter")
-            .put("fontSize", args.number("font_size", 0.06).coerceIn(0.01, 0.5))
+            .put("fontFamily", args.optionalString("font_family") ?: "Hanken Grotesk")
+            .put("fontSize", args.number("font_size", 0.09).coerceIn(0.01, 1.0))
             .put("fontWeight", args.number("font_weight", 700.0).coerceIn(100.0, 900.0))
             .put("color", colour(args.optionalString("color") ?: "#ffffff"))
         val command = cmd("addTextClip")
@@ -394,6 +394,8 @@ object EditorActionRegistry {
             .put("start", at)
             .put("style", style)
             .put("duration", duration)
+        args.optionalString("track_id")?.let { command.put("trackId", it) }
+        args.optionalDouble("offset_y")?.let { command.put("offsetY", it.coerceIn(-1.0, 1.0)) }
         return Result(true, listOf(command), "Adds editable text “${text.take(40)}” at ${fmt(at)}s.")
     }
 
@@ -404,7 +406,12 @@ object EditorActionRegistry {
         require(start in 0.0..86_400.0) { "start_seconds must be between 0 and 86400" }
         val duration = args.number("duration_seconds", 3.0)
         require(duration in 0.1..3_600.0) { "duration_seconds must be between 0.1 and 3600" }
-        val style = JSONObject().put("kind", kind).put("fill", colour(args.optionalString("color") ?: "#ffffff"))
+        val style = JSONObject()
+            .put("kind", kind)
+            .put("fill", colour(args.optionalString("color") ?: "#ffffff"))
+            .put("size", args.number("size", 0.35).coerceIn(0.01, 2.0))
+            .put("stroke", colour(args.optionalString("stroke") ?: "").ifBlank { "" })
+            .put("strokeWidth", args.number("stroke_width", 0.012).coerceIn(0.0, 0.5))
         val command = cmd("addShapeClip")
             .put("trackId", JSONObject.NULL)
             .put("above", true)
@@ -412,6 +419,7 @@ object EditorActionRegistry {
             .put("style", style)
             .put("duration", duration)
             .put("name", args.optionalString("name") ?: kind.replaceFirstChar { it.uppercase() })
+        args.optionalString("track_id")?.let { command.put("trackId", it) }
         return Result(true, listOf(command), "Adds an editable $kind shape at ${fmt(start)}s.")
     }
 
