@@ -10,3 +10,4 @@ local.properties
 .gradle/
 .kotlin/
 build/
+job.log
