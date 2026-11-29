@@ -411,13 +411,17 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                 scope.launch(Dispatchers.IO) {
                     uris.forEachIndexed { index, uri ->
                         val resolver = context.contentResolver
-                        val name = runCatching {
                             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                                 if (c.moveToFirst()) c.getString(0) else null
                             }
                         }.getOrNull() ?: uri.lastPathSegment ?: "media"
                         val mime = resolver.getType(uri).orEmpty()
                         val video = mime.startsWith("video/")
+                        val role = when {
+                            video -> AiAttachment.Role.REFERENCE_VIDEO
+                            prompt.contains("screenshot", true) -> AiAttachment.Role.SCREENSHOT
+                            else -> AiAttachment.Role.REFERENCE_IMAGE
+                        }
                         val duration = runCatching {
                             resolver.query(uri, arrayOf(android.provider.MediaStore.MediaColumns.DURATION), null, null, null)?.use { c ->
                                 if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
@@ -431,7 +435,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                             attachments += AiAttachment(
                                 id = "a-${System.currentTimeMillis()}-$index", uri = uri, name = name,
                                 isVideo = video, durationMs = duration,
-                                role = AiAttachment.Role.REFERENCE_VIDEO,
+                                role = role,
                                 thumbnail = thumb, imageBytes = bytes,
                             )
                         }
@@ -455,7 +459,9 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                 }
             }
             Spacer(Modifier.height(6.dp))
+            var connection by remember(config?.id, mode) { mutableStateOf("Not tested") }
             Text("Model: ${config?.name ?: "unavailable"} — ${config?.model ?: "add in Settings"}.", style = Type.Tiny)
+            Text("Connection: $connection", style = Type.Tiny)
             Text(
                 "Temperature: ${if (mode == AiMode.SMALL) modeConfig.smallTemperature else modeConfig.largeTemperature}",
                 style = Type.Tiny,
@@ -482,6 +488,16 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                     updateConfig {
                         if (mode == AiMode.SMALL) it.copy(smallTemperature = (it.smallTemperature + 0.1).coerceIn(0.0, 2.0))
                         else it.copy(largeTemperature = (it.largeTemperature + 0.1).coerceIn(0.0, 2.0))
+                    }
+                })
+                Text("Test", style = Type.Tiny, color = Palette.Accent, modifier = Modifier.clickable(enabled = config != null && !busy) {
+                    val chosen = config ?: return@clickable
+                    connection = "Testing…"
+                    scope.launch(Dispatchers.IO) {
+                        val result = runCatching {
+                            io.github.artcraftandroid.capcraft.ai.providers.ProviderConnectionTester.test(chosen).getOrThrow()
+                        }.getOrElse { io.github.artcraftandroid.capcraft.ai.providers.connectionError(it) }
+                        withContext(Dispatchers.Main) { connection = result }
                     }
                 })
                 Text(if (modeConfig.autoApply) "Ask first" else "Auto-apply", style = Type.Tiny, color = Palette.Accent,
