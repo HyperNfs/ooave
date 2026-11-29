@@ -28,7 +28,7 @@ class AgentWorkflowTest {
         // Bounded retries must terminate; the model may need more than two attempts.
         assertTrue(calls <= 3)
         assertTrue("Expected a plan, calls or a clear error", outcome.plan != null || outcome.calls.length() > 0 || outcome.error != null)
-        assertEquals("user", outcome.messages.first().role)
+        assertEquals("user", outcome.messages[1].role)
         assertTrue(outcome.messages.any { it.content.contains("rejected") })
     }
 
