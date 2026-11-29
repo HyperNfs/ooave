@@ -59,7 +59,7 @@ private const val NEAR = 0.002
 @Composable
 fun GraphsPanel(vm: EditorViewModel) {
     val clip = vm.selectedClip ?: run { vm.panel = null; return }
-    val keys: JSONArray = remember(clip.json) { vm.clipJson(clip.id)?.optJSONArray("keys") ?: JSONArray() }
+    val keys: JSONArray = remember(clip.json) { vm.graphableKeys(clip.id) }
     val at = ((vm.playhead - clip.startUs).toDouble() / clip.durationUs.coerceAtLeast(1)).coerceIn(0.0, 1.0)
     val times = (0 until keys.length()).map { keys.getJSONObject(it).optDouble("at") }.sorted()
         .fold(mutableListOf<Double>()) { acc, t -> if (acc.isEmpty() || t - acc.last() > NEAR) acc.add(t); acc }
@@ -90,7 +90,7 @@ fun GraphsPanel(vm: EditorViewModel) {
         if (target == null) {
             Spacer(Modifier.height(36.dp))
             Text(
-                "Add two keyframes, then put the playhead between them to shape how the clip moves from one to the next.",
+                "Add two keyframes, then put the playhead between them to shape how this element moves from one key to the next.",
                 style = Type.Small,
                 modifier = Modifier.padding(horizontal = 32.dp).align(Alignment.CenterHorizontally),
             )

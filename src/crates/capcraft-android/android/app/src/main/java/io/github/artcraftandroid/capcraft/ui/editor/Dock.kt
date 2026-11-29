@@ -368,7 +368,8 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
     }
     val duplicate = Tool("duplicate", "Duplicate", LucideIcons.Copy) { vm.edit(select = { it.createdId.ifEmpty { null } }) { duplicate(clip.id) } }
     // the curve between keyframes needs two of them
-    val graphs = Tool("graphs", "Graphs", LucideIcons.Spline, enabled = clip.keysUs.distinct().size >= 2) { vm.panel = Panel.Graphs }
+    val graphs = Tool("graphs", "Graphs", LucideIcons.Spline,
+        enabled = clip.keysUs.distinct().size >= 2 || vm.graphableKeys(clip.id).length() >= 2) { vm.panel = Panel.Graphs }
     val layer = Tool("layer", "Layers", LucideIcons.Layers) { vm.panel = Panel.Layer }
     if (clip.kind == "image" && row == RowKind.TEXT) {
         // a sticker, in the reference's order: another sticker set apart, the clip's edits, then the rest
@@ -392,7 +393,6 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             Tool("basic", "Basic", LucideIcons.SlidersHorizontal) { vm.panel = Panel.Basic },
             layer,
             Tool("tracking", "Tracking", LucideIcons.Crosshair) { vm.panel = Panel.Tracking },
-            // the curve between keyframes, once there are two
             graphs.takeIf { it.enabled },
         )
     }
@@ -533,6 +533,7 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             duplicate,
             divider("d-texttools"),
             Tool("tts", "Text to speech", LucideIcons.AudioLines, enabled = clip.kind == "text") { vm.panel = Panel.Speech(clip.id) },
+            graphs.takeIf { it.enabled },
             // on screen from the first frame to the last
             Tool("lasting", "Lasting text", LucideIcons.MoveHorizontal) {
                 vm.edit(select = { clip.id }) { lastingText(clip.id) }

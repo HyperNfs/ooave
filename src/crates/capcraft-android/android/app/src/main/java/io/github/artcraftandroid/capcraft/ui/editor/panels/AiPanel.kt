@@ -253,7 +253,8 @@ private fun systemPrompt(): String = """
     Connected MCP servers expose tools in mcp_tools. To call one, reply with {"action":"mcp_call","arguments":{"server_id":"...","tool":"...","arguments":{...}}};
     only read-only MCP tools can be proposed without further approval, and MCP calls do not edit the timeline directly. Use native actions for edits.
     The user sees and approves every proposed edit before anything is applied.
-    General editing knowledge is searchable: call list_editing_topics, search_editing_knowledge with a query, or get_editing_article with an id. It is guidance only; native capability schemas are the source of truth.
+    General editing knowledge is searchable: call list_editing_topics, search_editing_knowledge with a query, or get_editing_article with an id. It includes executable recipes for zooms, animation, flashes, overlays, tracks, grading and audio. Retrieve the matching recipe before meaningful edits; native capability schemas remain the source of truth.
+    For a multi-part request, inspect first (inspect_timeline/analyze_timeline/inspect_project), retrieve knowledge when the technique is non-trivial, choose concrete ids/seconds, then return ONE batch. Do not put a read-only action in the same batch as edits that depend on its result. If information is missing, reply with clarify and a question instead of guessing.
     Available capabilities:
     ${EditorCapabilityCatalog.promptSummary()}
 """.trimIndent()

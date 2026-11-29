@@ -699,6 +699,20 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     /** The clip as the engine holds it. */
     fun clipJson(id: String): JSONObject? = clip(id)?.json?.let { runCatching { JSONObject(it) }.getOrNull() }
 
+    /** Keys from the clip JSON, regardless of kind; graphs work on any native animated clip. */
+    fun graphableKeys(id: String): JSONArray {
+        val json = clipJson(id) ?: return JSONArray()
+        json.optJSONArray("keys")?.let { if (it.length() > 0) return it }
+        val keys = json.optJSONObject("keys") ?: return JSONArray()
+        val out = JSONArray()
+        keys.keys().forEach { property ->
+            (keys.optJSONArray(property) ?: return@forEach).forEach { key ->
+                out.put(JSONObject(key.toString()).put("property", property))
+            }
+        }
+        return out
+    }
+
     fun toggleMainSound() {
         val main = timeline?.rows?.firstOrNull { it.kind == RowKind.MAIN } ?: return
         command(
