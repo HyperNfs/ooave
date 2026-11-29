@@ -109,6 +109,7 @@ object EditorCapabilityCatalog {
         cap("split_clips", "timeline", "Splits clips at a timeline second.", p("clips", "array"), p("at_seconds"), nativeOp = "splitClips"),
         cap("remove_clips", "timeline", "Deletes clips; proposal is the confirmation step.", p("clips", "array"), p("ripple"), nativeOp = "removeClips", destructive = true),
         cap("set_volume", "audio", "Sets clip volume.", p("clip_id"), p("volume"), nativeOp = "updateClip"),
+        cap("duck_volume", "audio", "Keys a volume dip on a clip at a known time; not automatic sidechain detection.", p("clip_id"), p("at_seconds", "number", true), p("duration_seconds", "number", true), p("fade_seconds"), p("level"), p("restore_level"), p("clear_existing"), nativeOp = "setClipKey"),
         cap("set_fade", "audio", "Sets fade in or out.", p("clip_id"), p("edge"), p("seconds"), nativeOp = "updateClip"),
         cap("set_clip_speed", "timeline", "Changes playback speed.", p("clip_id"), p("speed"), p("ripple"), nativeOp = "setClipSpeed"),
         cap("replace_clip_media", "timeline", "Repoints a clip at already-probed media while keeping its placement.", p("clip_id", "string", true), p("media_id", "string", true), p("source_start"), p("enhanced"), p("offset"), nativeOp = "replaceClipMedia"),

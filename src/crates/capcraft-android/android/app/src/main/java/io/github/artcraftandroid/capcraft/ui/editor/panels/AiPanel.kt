@@ -247,7 +247,7 @@ private fun systemPrompt(): String = """
     Positive delta_y moves down; negative moves up. Offsets are frame fractions.
     Key times are absolute at_seconds converted by the registry to clip-local fractions.
     Long-running native jobs: call list_speech_models if needed, then run_speech_job with job=auto_captions|auto_lyrics|speak_text|text_to_speech|isolate_voice|track_object|track_camera, validated model_id/voice when required, clip_id for clip jobs, at_seconds for speak_text. track_object makes a selected overlay follow the given x/y point (fractions) in the footage below; track_camera moves/zooms the selected video instead. These are patch/camera trackers, not generic object recognition. Jobs run in background and update the project when complete.
-    Effect and transition ids must come from the native catalogue; call list_effect_packages with kind effect|audio|transition before choosing an id. Use detect_beats for real beat marks and match_loudness to level other clips to one clip's native loudness.
+    Effect and transition ids must come from the native catalogue; call list_effect_packages with kind effect|audio|transition before choosing an id. Use detect_beats for real beat marks, match_loudness to level clips, and duck_volume for timed volume dips at known beats; duck_volume is keyframe ducking, not automatic sidechain detection.
     For real Animation tab presets call list_animations, then set_clip_animation; use keyframe actions for custom motion.
     Multi-part requests need action batch; order operations by dependency (import, then place, then style/animate).
     Connected MCP servers expose tools in mcp_tools. To call one, reply with {"action":"mcp_call","arguments":{"server_id":"...","tool":"...","arguments":{...}}};

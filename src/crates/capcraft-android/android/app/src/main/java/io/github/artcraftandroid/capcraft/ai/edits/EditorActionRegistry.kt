@@ -167,6 +167,7 @@ object EditorActionRegistry {
             "set_track_flag" -> setTrackFlag(args, context)
             "set_volume" -> setVolume(args, context)
             "set_fade" -> setFade(args, context)
+            "duck_volume" -> duckVolume(args, context)
             else -> Result(false, error = "Unsupported action: $action")
         }
     } catch (e: IllegalArgumentException) {
@@ -549,6 +550,38 @@ object EditorActionRegistry {
         require(seconds in 0.0..60.0) { "seconds must be between 0 and 60" }
         val patch = JSONObject().put(if (edge == "in") "fadeIn" else "fadeOut", seconds)
         return Result(true, listOf(cmd("updateClip").put("clipId", clip.id).put("patch", patch)), "Sets ${clip.id} fade-$edge to ${fmt(seconds)}s.")
+    }
+
+    /** Keyframe-based ducking; this is not real-time sidechain analysis. */
+    private fun duckVolume(args: JSONObject, context: Context): Result {
+        val clip = resolve(args.optionalString("clip_id") ?: "selected", context)
+        val start = args.number("at_seconds", context.playheadSeconds)
+        val duration = args.number("duration_seconds", 1.0)
+        val fade = args.number("fade_seconds", 0.15)
+        val level = args.number("level", 0.25)
+        val restore = args.number("restore_level", context.clipJson[clip.id]?.optDouble("volume", 1.0) ?: 1.0)
+        require(duration in 0.1..3600.0) { "duration_seconds must be 0.1..3600" }
+        require(fade in 0.0..(duration / 2)) { "fade_seconds must be 0..duration/2" }
+        require(level in 0.0..10.0 && restore in 0.0..10.0) { "volume levels must be 0..10" }
+        val end = clip.startSeconds + clip.durationSeconds
+        require(start in clip.startSeconds..end) { "at_seconds must be inside ${clip.id}" }
+        fun at(seconds: Double) = fractionAt(JSONObject().put("at_seconds", seconds), context, clip)
+        val down = start.coerceIn(clip.startSeconds, end)
+        val up = (start + duration).coerceIn(clip.startSeconds, end)
+        val command = { seconds: Double, value: Double ->
+            cmd("setClipKey").put("clipId", clip.id).put("property", "volume")
+                .put("at", at(seconds)).put("value", value)
+        }
+        val commands = mutableListOf<JSONObject>()
+        if (args.optBoolean("clear_existing", false)) {
+            commands += cmd("clearClipKeys").put("clipId", clip.id).put("property", "volume")
+        }
+        val before = (down - fade).coerceIn(clip.startSeconds, end)
+        val after = (up + fade).coerceIn(clip.startSeconds, end)
+        if (before < down) commands += command(before, restore)
+        commands += command(down, level) + command(up, level)
+        if (after > up) commands += command(after, restore)
+        return Result(true, commands, "Adds ${commands.size} native volume keys to duck ${clip.id} at ${fmt(start)}s.")
     }
 
     // Phase 4: native op bridge and high-level converters. Everything below emits only

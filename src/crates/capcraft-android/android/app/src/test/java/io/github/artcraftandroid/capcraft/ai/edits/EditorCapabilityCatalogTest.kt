@@ -32,7 +32,7 @@ class EditorCapabilityCatalogTest {
             "add_media", "merge_clips", "detach_audio", "set_text_style", "native_command",
             "search_editing_knowledge", "get_editing_article", "mcp_call",
             "list_speech_models", "run_speech_job", "inspect_footage", "inspect_project", "match_loudness", "track_object", "track_camera",
-            "add_clips_in_sequence", "replace_clip_media", "at_beat",
+            "add_clips_in_sequence", "replace_clip_media", "at_beat", "duck_volume",
         )))
         assertTrue(EditorCapabilityCatalog.find("setclipkey")?.name == "set_clip_key")
         assertFalse(EditorCapabilityCatalog.nativeOps.contains("matchClip"))
@@ -51,6 +51,15 @@ class EditorCapabilityCatalogTest {
         assertTrue(result.feedback.contains("t2"))
         assertTrue(result.feedback.contains("\"clip_count\":2"))
         EditorActionRegistry.documentOverride = null
+    }
+
+    @Test
+    fun duckVolumeCreatesNativeVolumeKeys() {
+        val result = EditorActionRegistry.execute("duck_volume", JSONObject()
+            .put("clip_id", "c1").put("at_seconds", 6.0).put("duration_seconds", 1.0), context)
+        assertTrue(result.ok)
+        assertTrue(result.commands.size >= 2)
+        assertTrue(result.commands.all { it.optString("op") == "setClipKey" && it.optString("property") == "volume" })
     }
 
     @Test
