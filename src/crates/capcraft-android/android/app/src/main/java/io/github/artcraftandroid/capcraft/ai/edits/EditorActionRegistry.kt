@@ -135,6 +135,7 @@ object EditorActionRegistry {
             "set_clip_stabilize" -> setStabilize(args, context)
             "add_cutout_stroke" -> addCutoutStroke(args, context)
             "inspect_timeline" -> Result(true, feedback = describeTimeline(context))
+            "inspect_footage" -> inspectFootage(args, context)
             "select_clip" -> selectClip(args, context)
             "add_text" -> addText(args, context)
             "add_shape" -> addShape(args)
@@ -865,6 +866,18 @@ object EditorActionRegistry {
         val all = if (existing == null) JSONObject() else JSONObject(existing.toString())
         all.put(mediaId, array)
         return Result(true, listOf(cmd("setTimelineExtra").put("key", BEATS_KEY).put("value", all)), "Stores ${marks.length()} beat marks for $mediaId.")
+    }
+
+    private fun inspectFootage(args: JSONObject, context: Context): Result {
+        val clipId = args.optionalString("clip_id")
+        val clip = clipId?.let { id -> context.clips.firstOrNull { it.id == id } }
+            ?: context.clips.firstOrNull { it.id == context.selectedId }
+            ?: throw IllegalArgumentException("Select a clip to inspect")
+        val details = context.clipDetails[clip.id]
+        val path = details?.path ?: throw IllegalArgumentException("${clip.id} has no source file")
+        val atUs = (args.optDouble("at_seconds", clip.startSeconds) * 1_000_000.0).toLong().coerceAtLeast(0L)
+        val pack = AiFootageEvidence.pack(path, context.projectPath, atUs)
+        return Result(true, feedback = pack.toString())
     }
 
     private fun listSpeechModels(args: JSONObject): Result {

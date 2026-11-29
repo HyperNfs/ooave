@@ -58,6 +58,7 @@ object EditorCapabilityCatalog {
         cap("get_editing_article", "knowledge", "Returns one full editing knowledge article.", p("id", "string", true), nativeOp = null),
         cap("mcp_call", "mcp", "Calls a discovered read-only tool on a user-configured MCP server.", p("server_id", "string", true), p("tool", "string", true), p("arguments", "object"), nativeOp = null),
         cap("inspect_timeline", "inspection", "Summarises clips, tracks, selection and playhead.", nativeOp = null),
+        cap("inspect_footage", "inspection", "Checks that a clip can yield local frames and audio peaks around a second; no visual content is sent to the AI.", p("clip_id", "string"), p("at_seconds", "number"), nativeOp = null),
         cap("select_clip", "inspection", "Resolves a clip by id, name, visible text or selection.", p("clip_id", "string", true), nativeOp = null),
 
         // Keyframes and animation (highest priority)
