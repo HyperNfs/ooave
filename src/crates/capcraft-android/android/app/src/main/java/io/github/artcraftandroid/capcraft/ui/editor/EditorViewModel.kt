@@ -859,6 +859,21 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             timelineId = runCatching {
                 session?.document()?.let { JSONObject(it).optString("activeTimelineId").takeIf { id -> id.isNotBlank() } }
             }.getOrNull(),
+            rowFlags = view?.rows?.map { row ->
+                io.github.artcraftandroid.capcraft.ai.edits.EditorActionRegistry.RowFlags(
+                    muted = row.muted, visible = row.visible, allVideos = row.allVideos,
+                )
+            }.orEmpty(),
+            clipDetails = view?.rows?.flatMap { row -> row.clips }.orEmpty().associate { c ->
+                c.id to io.github.artcraftandroid.capcraft.ai.edits.EditorActionRegistry.ClipDetails(
+                    mediaId = c.mediaId, path = c.path, sourceStartSeconds = c.sourceStartUs / 1_000_000.0,
+                    mediaDurationSeconds = c.mediaDurationUs / 1_000_000.0, speed = c.speed,
+                    volume = c.volume, fadeInSeconds = c.fadeInUs / 1_000_000.0, fadeOutSeconds = c.fadeOutUs / 1_000_000.0,
+                    audible = c.audible, muted = c.muted, effectId = c.effectId,
+                    transitionId = c.transitionId, transitionSeconds = c.transitionUs / 1_000_000.0,
+                    keysSeconds = c.keysUs.map { it / 1_000_000.0 },
+                )
+            },
         )
     }
 

@@ -206,7 +206,9 @@ private fun systemPrompt(): String = """
     References may be ids, names, visible text, "this" or "selected". "above"/"below" moves between tracks.
     Positive delta_y moves down; negative moves up. Offsets are frame fractions.
     Key times are absolute at_seconds converted by the registry to clip-local fractions.
-    Effect and transition ids must come from the native catalogue; use list_capabilities to discover actions.
+    Effect and transition ids must come from the native catalogue; call list_effect_packages with kind effect|audio|transition before choosing an id.
+    For real Animation tab presets call list_animations, then set_clip_animation; use keyframe actions for custom motion.
+    Multi-part requests need action batch; order operations by dependency (import, then place, then style/animate).
     The user sees and approves every proposed edit before anything is applied.
     Available capabilities:
     ${EditorCapabilityCatalog.promptSummary()}

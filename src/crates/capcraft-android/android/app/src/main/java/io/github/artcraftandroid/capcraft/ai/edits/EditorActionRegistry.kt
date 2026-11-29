@@ -33,6 +33,17 @@ object EditorActionRegistry {
         val clipJson: Map<String, JSONObject> = emptyMap(),
         val timelineExtra: JSONObject = JSONObject(),
         val timelineId: String? = null,
+        val rowFlags: List<RowFlags> = emptyList(),
+        val clipDetails: Map<String, ClipDetails> = emptyMap(),
+    )
+
+    data class RowFlags(val muted: Boolean = false, val visible: Boolean = true, val allVideos: Boolean = false)
+    data class ClipDetails(
+        val mediaId: String = "", val path: String = "", val sourceStartSeconds: Double = 0.0,
+        val mediaDurationSeconds: Double = 0.0, val speed: Double = 1.0, val volume: Double = 1.0,
+        val fadeInSeconds: Double = 0.0, val fadeOutSeconds: Double = 0.0, val audible: Boolean = true,
+        val muted: Boolean = false, val effectId: String = "", val transitionId: String = "",
+        val transitionSeconds: Double = 0.0, val keysSeconds: List<Double> = emptyList(),
     )
 
     val actions: List<String> = EditorCapabilityCatalog.actions
@@ -275,9 +286,26 @@ object EditorActionRegistry {
     }
 
     private fun describeTimeline(context: Context): String {
-        val clips = context.clips.joinToString(", ") { "${it.id} (${AiEditPlanner.run { it.label() }}) ${fmt(it.startSeconds)}s" }
-        val tracks = context.tracks.joinToString(", ") { "${it.id}:${it.kind}" }
-        return "Tracks: $tracks. Clips: ${clips.ifEmpty { "none" }}. Playhead ${fmt(context.playheadSeconds)}s."
+        val clips = context.clips.joinToString(", ") { clip ->
+            val d = context.clipDetails[clip.id]
+            val flags = listOfNotNull(
+                d?.takeIf { it.muted }?.let { "muted" },
+                d?.takeIf { it.volume != 1.0 }?.let { "volume=${fmt(it.volume)}" },
+                d?.effectId?.takeIf { it.isNotBlank() }?.let { "effect=$it" },
+                d?.transitionId?.takeIf { it.isNotBlank() }?.let { "transition=$it" },
+                d?.keysSeconds?.takeIf { it.isNotEmpty() }?.let { "keys=${it.size}" },
+            ).joinToString(" ").ifBlank { null }
+            "${clip.id} (${AiEditPlanner.run { clip.label() }}) ${fmt(clip.startSeconds)}-${fmt(clip.startSeconds + clip.durationSeconds)}s" +
+                (flags?.let { " [$it]" } ?: "")
+        }
+        val tracks = context.tracks.mapIndexed { i, track ->
+            val f = context.rowFlags.getOrNull(i)
+            "${track.id}:${track.kind}" + if (f == null) "" else
+                "(" + listOfNotNull(if (f.muted) "muted" else null, if (!f.visible) "hidden" else null,
+                    if (f.allVideos) "allVideos" else null).joinToString(",") + ")"
+        }.joinToString(", ")
+        val selected = listOfNotNull(context.selectedId, *context.selectedIds.toTypedArray()).distinct().joinToString(", ")
+        return "Tracks: $tracks. Clips: ${clips.ifEmpty { "none" }}. Selected: ${selected.ifEmpty { "none" }}. Playhead ${fmt(context.playheadSeconds)}s."
     }
 
     private fun selectClip(args: JSONObject, context: Context): Result {
