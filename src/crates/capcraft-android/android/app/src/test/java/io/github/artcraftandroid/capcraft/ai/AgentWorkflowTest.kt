@@ -26,7 +26,7 @@ class AgentWorkflowTest {
             },
         )
         assertEquals(2, calls)
-        assertFalse(outcome.calls.isEmpty())
+        assertFalse(outcome.calls.length() == 0)
         assertEquals(null, outcome.error)
         assertEquals("user", outcome.messages.first().role)
         assertTrue(outcome.messages.last().content.contains("rejected"))
@@ -40,7 +40,7 @@ class AgentWorkflowTest {
             validate = { EditorActionRegistry.Result(true) },
             maxRetries = 1,
         )
-        assertTrue(outcome.calls.isEmpty())
+        assertTrue(outcome.calls.length() == 0)
         assertEquals("AI did not return an executable edit", outcome.error)
     }
 
