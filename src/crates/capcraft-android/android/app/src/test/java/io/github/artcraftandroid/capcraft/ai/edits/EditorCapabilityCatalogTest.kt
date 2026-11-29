@@ -9,6 +9,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EditorCapabilityCatalogTest {
+    init {
+        EditorActionRegistry.packagesOverride = { emptyList() }
+    }
+
     private val text = AiEditPlanner.ClipInfo("c1", "Title", "TARGET ACQUIRED", "text", "t1", 5.0, 3.0, 0.0, 0.4)
     private val context = EditorActionRegistry.Context(
         clips = listOf(text),
