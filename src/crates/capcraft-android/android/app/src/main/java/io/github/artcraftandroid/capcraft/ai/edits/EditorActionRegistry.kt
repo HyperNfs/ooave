@@ -63,6 +63,7 @@ object EditorActionRegistry {
 
     fun execute(action: String, args: JSONObject, context: Context): Result = try {
         when (action) {
+            "mcp_call" -> throw IllegalArgumentException("mcp_call must be executed by the AI panel")
             "list_capabilities" -> Result(true, feedback = EditorCapabilityCatalog.catalogueJson().toString())
             "describe_capability" -> {
                 val name = args.optionalString("name") ?: throw IllegalArgumentException("name is required")
@@ -171,7 +172,7 @@ object EditorActionRegistry {
 
     private fun actionIsSideEffect(action: String) = action !in setOf(
         "inspect_timeline", "select_clip", "list_capabilities", "describe_capability", "explain",
-        "list_animations", "list_effect_packages",
+        "list_animations", "list_effect_packages", "mcp_call",
     )
 
     private const val BEATS_KEY = "capcraftBeats"

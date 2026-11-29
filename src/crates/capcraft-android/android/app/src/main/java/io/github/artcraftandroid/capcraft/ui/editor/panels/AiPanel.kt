@@ -46,6 +46,7 @@ import org.json.JSONObject
 fun AiPanel(vm: EditorViewModel) {
     val context = LocalContext.current
     val provider = remember { AiProviderRepository(context).active() }
+    val mcpTools = remember { io.github.artcraftandroid.capcraft.mcp.McpServerRepository(context).cachedTools() }
     var prompt by remember { mutableStateOf("") }
     var proposal by remember { mutableStateOf<EditorActionRegistry.Result?>(null) }
     var pendingCall by remember { mutableStateOf<JSONObject?>(null) }
@@ -87,6 +88,7 @@ fun AiPanel(vm: EditorViewModel) {
             .put("selected_ids", JSONArray(vm.chosen.orEmpty()))
             .put("actions", JSONArray(EditorActionRegistry.actions))
             .put("action_schemas", EditorCapabilityCatalog.catalogueJson())
+            .put("mcp_tools", JSONArray().also { a -> mcpTools.forEach { a.put(it.toJson()) } })
             .put("rows", rows)
     }
 
@@ -114,8 +116,24 @@ fun AiPanel(vm: EditorViewModel) {
                         config, systemPrompt(), request,
                     )
                     val call = parseActionCall(raw)
-                    val validated = EditorActionRegistry.executeBatch(JSONArray().put(call), vm.editorContext())
-                    call to validated
+                    if (call.optString("action") == "mcp_call") {
+                        val a = call.getJSONObject("arguments")
+                        val repo = io.github.artcraftandroid.capcraft.mcp.McpServerRepository(context)
+                        val id = a.optString("server_id")
+                        val server = repo.list().firstOrNull { it.id == id && it.enabled }
+                            ?: throw IllegalArgumentException("Unknown or disabled MCP server: $id")
+                        val toolName = a.optString("tool")
+                        val tool = repo.cachedTools().firstOrNull { it.name == toolName }
+                            ?: throw IllegalArgumentException("MCP tool not discovered: $toolName")
+                        if (!tool.readOnly) throw IllegalArgumentException("MCP tool $toolName is not read-only")
+                        val client = io.github.artcraftandroid.capcraft.mcp.McpClient(server, repo.token(id))
+                        client.initialize()
+                        val output = client.call(toolName, a.optJSONObject("arguments") ?: JSONObject())
+                        call to EditorActionRegistry.Result(true, feedback = output.take(8_000))
+                    } else {
+                        val validated = EditorActionRegistry.executeBatch(JSONArray().put(call), vm.editorContext())
+                        call to validated
+                    }
                 }
             }
             busy = false
@@ -128,6 +146,13 @@ fun AiPanel(vm: EditorViewModel) {
 
     fun apply() {
         val call = pendingCall ?: return
+        if (call.optString("action") == "mcp_call") {
+            vm.message = "MCP tool result reviewed"
+            proposal = null
+            pendingCall = null
+            prompt = ""
+            return
+        }
         vm.runEditorActions(JSONArray().put(call)) { applied ->
             if (applied.ok) {
                 vm.message = "Applied AI edit"
@@ -144,7 +169,7 @@ fun AiPanel(vm: EditorViewModel) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text("Using ${provider?.name ?: "no provider"}. Configure in Settings > AI & Providers.", style = Type.Tiny)
             Spacer(Modifier.height(8.dp))
-            Text("No frames or audio are sent. Only the timeline summary, action catalogue and your prompt.", style = Type.Tiny)
+            Text("No frames or audio are sent. Only the timeline summary, action catalogue${if (mcpTools.isEmpty()) "" else " and MCP tool schemas"} and your prompt.", style = Type.Tiny)
             Spacer(Modifier.height(12.dp))
             Box(
                 Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 160.dp)
@@ -217,6 +242,8 @@ private fun systemPrompt(): String = """
     Effect and transition ids must come from the native catalogue; call list_effect_packages with kind effect|audio|transition before choosing an id.
     For real Animation tab presets call list_animations, then set_clip_animation; use keyframe actions for custom motion.
     Multi-part requests need action batch; order operations by dependency (import, then place, then style/animate).
+    Connected MCP servers expose tools in mcp_tools. To call one, reply with {"action":"mcp_call","arguments":{"server_id":"...","tool":"...","arguments":{...}}};
+    only read-only MCP tools can be proposed without further approval, and MCP calls do not edit the timeline directly. Use native actions for edits.
     The user sees and approves every proposed edit before anything is applied.
     Available capabilities:
     ${EditorCapabilityCatalog.promptSummary()}
