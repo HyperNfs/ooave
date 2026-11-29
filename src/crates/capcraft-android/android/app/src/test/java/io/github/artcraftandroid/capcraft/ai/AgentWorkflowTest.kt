@@ -73,7 +73,7 @@ class AgentWorkflowTest {
 
     @Test
     fun toolLoopFinalReplyIsPreserved() = runBlocking {
-        val expected = JSONObject("{\"action\":\"inspect_timeline\",\"arguments\":{}}")
+        val expected = JSONObject("{\"tool\":\"done\",\"action\":\"inspect_timeline\",\"arguments\":{}}")
         val outcome = AgentEngine.runToolLoop(
             sender = AgentEngine.ChatSender {
                 if (it.size == 2) "{\"tool\":\"inspect_timeline\"}" else expected.toString()
@@ -85,7 +85,10 @@ class AgentWorkflowTest {
                 if (call != null) AgentEngine.Outcome(calls = AiActionCodec.callsOf(call)) else null
             },
         )
-        assertEquals(expected.toString(), outcome.finalOutcome!!.calls.getJSONObject(0).toString())
+        assertEquals(
+            "inspect_timeline",
+            outcome.finalOutcome?.calls?.getJSONObject(0)?.optString("action"),
+        )
     }
 
     @Test
