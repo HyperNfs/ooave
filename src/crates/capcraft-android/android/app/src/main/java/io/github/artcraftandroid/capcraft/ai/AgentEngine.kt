@@ -31,12 +31,12 @@ object AgentEngine {
     ): Outcome = withContext(Dispatchers.Default) {
         val conversation = mutableListOf(Message("system", system), Message("user", prompt))
         repeat(maxRetries + 1) {
-            val reply = sender(conversation)
+            val reply = sender(conversation.toList())
             val plan = EditingPlan.from(reply)
             if (plan != null) return@withContext Outcome(messages = conversation, plan = plan)
             val call = runCatching { AiActionCodec.parse(reply) }.getOrNull()
             if (call == null) {
-                val reason = runCatching { JSONObject(reply).optString("message") }.getOrNull().takeIf { !it.isNullOrBlank() }
+                val reason = runCatching { JSONObject(reply).optString("message") }.getOrNull()?.takeIf { it.isNotBlank() }
                 return@withContext Outcome(messages = conversation, error = reason ?: "AI did not return an executable edit")
             }
             if (AiActionCodec.isMcp(call)) {

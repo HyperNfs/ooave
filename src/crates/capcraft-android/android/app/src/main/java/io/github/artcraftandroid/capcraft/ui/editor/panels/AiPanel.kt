@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -47,6 +46,7 @@ import io.github.artcraftandroid.capcraft.ai.edits.EditorActionRegistry
 import io.github.artcraftandroid.capcraft.ai.edits.EditorCapabilityCatalog
 import io.github.artcraftandroid.capcraft.ai.media.AiAttachment
 import io.github.artcraftandroid.capcraft.ai.media.AiMediaAnalysis
+import io.github.artcraftandroid.capcraft.ai.providers.ChatMessage
 import io.github.artcraftandroid.capcraft.ai.providers.OpenAiCompatibleProvider
 import io.github.artcraftandroid.capcraft.engine.NativeAnimations
 import io.github.artcraftandroid.capcraft.settings.AiMode
@@ -247,7 +247,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                     OpenAiCompatibleProvider.chat(
                         config,
                         messages.mapIndexed { index, message ->
-                            OpenAiCompatibleProvider.ChatMessage(
+                            ChatMessage(
                                 message.role, if (index == 0) systemPrompt(mode, modeConfig.autoApply) else message.content,
                                 if (index == messages.lastIndex) selectedImages.map { image ->
                                     OpenAiCompatibleProvider.dataUrl(image.imageBytes!!)
@@ -261,7 +261,8 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                     val agent = AgentEngine.plan(sender, "", request, validate = { calls ->
                         var result = vm.validateEditorActions(calls)
                         if (!result.ok) return@plan result
-                        for (call in calls) {
+                        for (i in 0 until calls.length()) {
+                            val call = calls.getJSONObject(i)
                             if (!AiActionCodec.isMcp(call)) continue
                             val arguments = call.optJSONObject("arguments") ?: JSONObject()
                             val repo = io.github.artcraftandroid.capcraft.mcp.McpServerRepository(context)
@@ -372,7 +373,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                             resolver.query(uri, arrayOf(android.provider.MediaStore.MediaColumns.DURATION), null, null, null)?.use { c ->
                                 if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
                             }
-                        }.getOrDefault(0L)
+                        }.getOrDefault(0L) as Long
                         val thumb = runCatching { resolver.loadThumbnail(uri, android.util.Size(160, 160), null) }.getOrNull()
                         val bytes = if (!video) runCatching {
                             resolver.openInputStream(uri)?.use { it.readBytes() }
