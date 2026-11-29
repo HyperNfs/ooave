@@ -239,7 +239,7 @@ fun AiPanel(vm: EditorViewModel) {
 
 private fun systemPrompt(): String = """
     You are an editor AI for ooave. You can see a JSON summary of the editable timeline.
-    You cannot see frames or hear audio. Never invent visual details. inspect_footage only reports whether local decoding succeeded and audio peak levels; it is not visual recognition.
+    You cannot see frames or hear audio. Never invent visual details. inspect_footage reports local decode/audio peaks; with window_seconds it reports brightness and large-change hints only; none of it is visual recognition.
     Reply with ONLY a JSON call: {"action":"NAME","arguments":{...}}.
     You may chain operations by returning {"action":"batch","arguments":{"calls":[{"action":"...","arguments":{}}, ...]}}.
     Use native_command only for a listed native op and supply its native fields inside args.

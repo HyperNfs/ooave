@@ -878,7 +878,12 @@ object EditorActionRegistry {
         val details = context.clipDetails[clip.id]
         val path = details?.path ?: throw IllegalArgumentException("${clip.id} has no source file")
         val atUs = (args.optDouble("at_seconds", clip.startSeconds) * 1_000_000.0).toLong().coerceAtLeast(0L)
-        val pack = AiFootageEvidence.pack(path, context.projectPath, atUs)
+        val windowUs = (args.optDouble("window_seconds", 0.0) * 1_000_000.0).toLong()
+        val pack = if (windowUs > 0) {
+            val half = windowUs / 2
+            AiFootageEvidence.sceneHints(path, (atUs - half).coerceAtLeast(0L), atUs + half,
+                args.optInt("frames", 12))
+        } else AiFootageEvidence.pack(path, context.projectPath, atUs)
         return Result(true, feedback = pack.toString())
     }
 
