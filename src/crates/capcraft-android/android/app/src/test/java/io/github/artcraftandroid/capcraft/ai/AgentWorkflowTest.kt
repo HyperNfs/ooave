@@ -5,6 +5,8 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,6 +32,41 @@ class AgentWorkflowTest {
         assertTrue("Expected a plan, calls or a clear error", outcome.plan != null || outcome.calls.length() > 0 || outcome.error != null)
         assertEquals("user", outcome.messages[1].role)
         assertTrue(outcome.messages.any { it.content.contains("rejected") })
+    }
+
+    @Test
+    fun invalidPlanIsRetriedThenAccepted() = runBlocking {
+        var calls = 0
+        val outcome = AgentEngine.plan(
+            sender = AgentEngine.ChatSender {
+                calls++
+                if (calls == 1) "{\"objectives\":\"bad plan\",\"operations\":[{\"action\":\"not_a_real_action\"}]}"
+                else "{\"objectives\":\"edit\",\"operations\":[{\"action\":\"inspect_timeline\"}]}"
+            },
+            system = "test", prompt = "edit",
+            validate = { batch -> EditorActionRegistry.Result(batch.getJSONObject(0).optString("action") == "inspect_timeline") },
+        )
+        assertEquals(2, calls)
+        assertNotNull(outcome.plan)
+        assertEquals("inspect_timeline", outcome.plan!!.operations[0].action.optString("action"))
+        assertNull(outcome.error)
+    }
+
+    @Test
+    fun toolLoopStopsOnDone() = runBlocking {
+        var calls = 0
+        var toolCalls = 0
+        val outcome = AgentEngine.runToolLoop(
+            sender = AgentEngine.ChatSender {
+                calls++
+                if (calls == 1) "{\"tool\":\"inspect_timeline\"}" else "{\"tool\":\"done\"}"
+            },
+            system = "test", prompt = "analyze",
+            callTool = { toolCalls++; "observed" },
+        )
+        assertEquals(2, calls)
+        assertEquals(1, toolCalls)
+        assertNull(outcome.error)
     }
 
     @Test

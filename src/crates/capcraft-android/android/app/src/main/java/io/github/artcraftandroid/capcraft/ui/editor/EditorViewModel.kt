@@ -353,6 +353,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             val result = withContext(Threads.commands) { runCatching { s.block() } }
             result.onSuccess { v ->
                 timeline = v
+                timelineVersion += 1
                 if (select != null) selected = select(v)
                 if (selected != null && clip(selected!!) == null) selected = null
                 aiAttachedId?.let { if (clip(it) == null) aiAttachedId = null }
@@ -923,6 +924,9 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     /** Validated AI action batch; callers may reuse this preflight to preview plans. */
     fun validateEditorActions(calls: JSONArray): EditorActionRegistry.Result =
         EditorActionRegistry.executeBatch(calls, editorContext())
+
+    var timelineVersion by mutableStateOf(0L)
+        private set
 
     /** Validates AI/MCP actions and applies only native commands through one undo step. */
     fun runEditorActions(calls: JSONArray, onResult: (EditorActionRegistry.Result) -> Unit) {

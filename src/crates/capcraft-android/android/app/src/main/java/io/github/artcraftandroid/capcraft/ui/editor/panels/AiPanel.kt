@@ -232,7 +232,19 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
         queueRunning = true
         queueCancelled = false
         scope.launch {
-            val result = AgentQueue.executeAll(queue, vm, onProgress = { queue = it }, isCancelled = { queueCancelled })
+            val sender = config?.takeIf { it.apiKey.isNotBlank() }?.let { chosen ->
+                AgentEngine.ChatSender { messages ->
+                    OpenAiCompatibleProvider.chat(chosen, messages.map { ChatMessage(it.role, it.content) }, 0.0)
+                }
+            }
+            val result = AgentQueue.executeAll(
+                queue, vm, onProgress = { queue = it }, isCancelled = { queueCancelled },
+                verifierEnabled = { sender != null },
+                verifier = { item, before, after ->
+                    val check = AgentEngine.verify(sender!!, item.operation, before, after)
+                    check.passed
+                },
+            )
             queue = result
             val failed = result.count { it.operation.status == EditOperation.Status.FAILED }
             val cancelled = result.count { it.operation.status == EditOperation.Status.CANCELLED }
@@ -269,43 +281,64 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
             .toString()
         val selectedImages = attachments.filter { !it.isVideo && it.imageBytes != null }.take(4)
         scope.launch {
+            val send: AgentEngine.ChatSender = AgentEngine.ChatSender { messages ->
+                OpenAiCompatibleProvider.chat(
+                    config,
+                    messages.mapIndexed { index, message ->
+                        ChatMessage(
+                            message.role, if (index == 0) systemPrompt(mode, modeConfig.autoApply) else message.content,
+                            if (index == messages.lastIndex) selectedImages.map { image ->
+                                OpenAiCompatibleProvider.dataUrl(image.imageBytes!!)
+                            } else emptyList(),
+                        )
+                    },
+                    if (mode == AiMode.SMALL) 0.0 else 0.2,
+                )
+            }
             val outcome = withContext(Dispatchers.IO) {
-                val sender = AgentEngine.ChatSender { messages ->
-                    OpenAiCompatibleProvider.chat(
-                        config,
-                        messages.mapIndexed { index, message ->
-                            ChatMessage(
-                                message.role, if (index == 0) systemPrompt(mode, modeConfig.autoApply) else message.content,
-                                if (index == messages.lastIndex) selectedImages.map { image ->
-                                    OpenAiCompatibleProvider.dataUrl(image.imageBytes!!)
-                                } else emptyList(),
-                            )
-                        },
-                        if (mode == AiMode.SMALL) 0.0 else 0.2,
-                    )
-                }
                 runCatching {
-                    val agent = AgentEngine.plan(sender, "", request, validate = { calls ->
+                    val validated: (JSONArray) -> EditorActionRegistry.Result = { calls ->
                         var result = vm.validateEditorActions(calls)
-                        if (!result.ok) return@plan result
+                        if (!result.ok) return@validated result
                         for (i in 0 until calls.length()) {
                             val call = calls.getJSONObject(i)
                             if (!AiActionCodec.isMcp(call)) continue
                             val arguments = call.optJSONObject("arguments") ?: JSONObject()
                             val repo = io.github.artcraftandroid.capcraft.mcp.McpServerRepository(context)
                             val server = repo.list().firstOrNull { it.id == arguments.optString("server_id") && it.enabled }
-                                ?: return@plan EditorActionRegistry.Result(false, error = "Unknown MCP server")
+                                ?: return@validated EditorActionRegistry.Result(false, error = "Unknown MCP server")
                             val tool = repo.cachedTools().firstOrNull { it.name == arguments.optString("tool") }
-                                ?: return@plan EditorActionRegistry.Result(false, error = "MCP tool not discovered")
-                            if (!tool.readOnly) return@plan EditorActionRegistry.Result(false, error = "MCP tool is not read-only")
+                                ?: return@validated EditorActionRegistry.Result(false, error = "MCP tool not discovered")
+                            if (!tool.readOnly) return@validated EditorActionRegistry.Result(false, error = "MCP tool is not read-only")
                             val client = io.github.artcraftandroid.capcraft.mcp.McpClient(server, repo.token(server.id))
                             client.initialize()
                             val output = client.call(tool.name, arguments.optJSONObject("arguments") ?: JSONObject())
                             result = EditorActionRegistry.Result(true, feedback = (result.feedback + "\n" + output).take(8_000))
                         }
                         result
-                    })
-                    agent
+                    }
+                    val discovery = AgentEngine.runToolLoop(send, "", request, callTool = { tool ->
+                        val args = runCatching { JSONObject(tool.args) }.getOrDefault(JSONObject())
+                        val call = JSONObject().put("action", tool.name).put("arguments", args)
+                        if (tool.name.startsWith("mcp:")) {
+                            "MCP tool calls are not supported in discovery"
+                        } else {
+                            val result = vm.validateEditorActions(JSONArray().put(call))
+                            if (result.ok) result.feedback.take(8_000) else "Rejected: ${result.error}"
+                        }
+                    }, maxRounds = if (mode == AiMode.LARGE) 8 else 2)
+                    if (discovery.error == null) {
+                        val reply = discovery.messages.lastOrNull { it.role == "assistant" }?.content.orEmpty()
+                        val call = runCatching { AiActionCodec.parse(reply) }.getOrNull()
+                        if (call != null) {
+                            return@runCatching AgentEngine.Outcome(
+                                calls = AiActionCodec.callsOf(call),
+                                messages = discovery.messages,
+                                plan = EditingPlan.from(reply),
+                            )
+                        }
+                    }
+                    AgentEngine.plan(send, "", request, validate = validated)
                 }
             }
             busy = false
