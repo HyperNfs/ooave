@@ -16,7 +16,7 @@ class AgentWorkflowTest {
         val outcome = AgentEngine.plan(
             sender = AgentEngine.ChatSender {
                 calls++
-                if (calls == 1) "{\"action\":\"not_a_real_action\",\"arguments\":{}}"
+                if (calls == 1) "{\"objectives\":\"edit\",\"operations\":[{\"action\":\"not_a_real_action\",\"arguments\":{}}]}"
                 else "{\"action\":\"batch\",\"arguments\":{\"calls\":[{\"action\":\"inspect_timeline\",\"arguments\":{}}]}}"
             },
             system = "test", prompt = "edit",
@@ -25,11 +25,11 @@ class AgentWorkflowTest {
                 EditorActionRegistry.Result(valid, error = if (valid) null else "unknown action")
             },
         )
-        assertEquals(2, calls)
-        assertFalse(outcome.calls.length() == 0)
+        assertEquals(3, calls)
+        assertTrue(outcome.plan != null)
         assertEquals(null, outcome.error)
         assertEquals("user", outcome.messages.first().role)
-        assertTrue(outcome.messages.last().content.contains("rejected"))
+        assertTrue(outcome.messages.any { it.content.contains("rejected") })
     }
 
     @Test

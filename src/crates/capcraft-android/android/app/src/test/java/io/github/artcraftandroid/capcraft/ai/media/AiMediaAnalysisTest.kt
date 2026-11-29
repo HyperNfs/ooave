@@ -16,7 +16,7 @@ class AiMediaAnalysisTest {
 
     @Test
     fun attachmentMetadataSeparatesFootageFromReference() {
-        val attachment = AiAttachment("a1", android.net.Uri.EMPTY, "clip.mp4", true, 30_000,
+        val attachment = AiAttachment("a1", android.net.Uri.EMPTY, name = "clip.mp4", isVideo = true, durationMs = 30_000,
             AiAttachment.Role.REFERENCE_VIDEO)
         val json = attachment.json()
         assertEquals("a1", json.getString("id"))

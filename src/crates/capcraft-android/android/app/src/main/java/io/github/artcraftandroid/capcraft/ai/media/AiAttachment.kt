@@ -8,7 +8,7 @@ import org.json.JSONObject
 data class AiAttachment(
     val id: String,
     val uri: Uri,
-    val name: String,
+    val name: String = "",
     val isVideo: Boolean,
     val durationMs: Long = 0,
     val role: Role = Role.PROJECT_FOOTAGE,
