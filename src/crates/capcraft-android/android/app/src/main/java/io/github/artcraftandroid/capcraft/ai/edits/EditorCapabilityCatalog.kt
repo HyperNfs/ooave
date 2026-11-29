@@ -52,7 +52,7 @@ object EditorCapabilityCatalog {
         cap("describe_capability", "discovery", "Describes one action in detail.", p("name", "string", true), nativeOp = null),
         cap("explain", "discovery", "Returns a message to the user without editing.", p("message", "string", true), nativeOp = null),
         cap("batch", "planning", "Runs several actions atomically through one native undo step.", p("calls", "array", true), nativeOp = null),
-        cap("native_command", "planning", "Runs an allow-listed native Command op; the engine validates all fields.", p("op", "string", true), p("args", "object"), nativeOp = null, note = "No raw project JSON, no MatchClip."),
+        cap("native_command", "planning", "Runs an allow-listed native Command op; the engine validates all fields.", p("op", "string", true), p("args", "object"), nativeOp = null, note = "No raw project JSON, no MatchClip or Batch. Use batch for atomic AI actions."),
         cap("list_editing_topics", "knowledge", "Lists built-in editing knowledge topics.", nativeOp = null),
         cap("search_editing_knowledge", "knowledge", "Searches editing techniques and workflows by keyword.", p("query", "string", true), p("limit", "integer"), nativeOp = null),
         cap("get_editing_article", "knowledge", "Returns one full editing knowledge article.", p("id", "string", true), nativeOp = null),
@@ -96,6 +96,7 @@ object EditorCapabilityCatalog {
 
         // Timeline and clips
         cap("add_clip", "timeline", "Adds a bin media item to a track or the first free lane.", p("media_id", "string", true), p("track_id"), p("start"), p("ripple"), nativeOp = "addClip"),
+        cap("add_clips_in_sequence", "timeline", "Adds several bin media items back-to-back on one lane.", p("media_ids", "array", true), p("track_id"), p("start"), p("ripple"), nativeOp = "addClipsInSequence"),
         cap("add_media", "timeline", "Imports a local file into the project bin.", p("path", "string", true), p("name"), p("duration"), p("width"), p("height"), p("kind"), p("fps"), p("video_codec"), p("audio_codec"), p("has_audio"), nativeOp = "addMedia", note = "Native NewMedia item; host probing is not performed by the registry."),
         cap("add_text", "text", "Adds editable text at a second.", p("text", "string", true), p("at_seconds"), p("duration_seconds"), p("color"), p("font_size"), nativeOp = "addTextClip"),
         cap("add_shape", "shapes", "Adds an editable shape.", p("shape", "string"), p("start_seconds"), p("duration_seconds"), p("color"), nativeOp = "addShapeClip"),
@@ -110,13 +111,14 @@ object EditorCapabilityCatalog {
         cap("set_volume", "audio", "Sets clip volume.", p("clip_id"), p("volume"), nativeOp = "updateClip"),
         cap("set_fade", "audio", "Sets fade in or out.", p("clip_id"), p("edge"), p("seconds"), nativeOp = "updateClip"),
         cap("set_clip_speed", "timeline", "Changes playback speed.", p("clip_id"), p("speed"), p("ripple"), nativeOp = "setClipSpeed"),
+        cap("replace_clip_media", "timeline", "Repoints a clip at already-probed media while keeping its placement.", p("clip_id", "string", true), p("media_id", "string", true), p("source_start"), p("enhanced"), p("offset"), nativeOp = "replaceClipMedia"),
         cap("frame_clip", "timeline", "Fits or fills a picture to the frame.", p("clip_id"), p("framing"), nativeOp = "frameClip"),
         cap("merge_clips", "timeline", "Rejoins source-continuous clip pieces.", p("clip_ids", "array", true), nativeOp = "mergeClips"),
         cap("freeze_frame", "timeline", "Freezes a frame; use native_command when a probed still item is available.", p("clip_id"), p("at_seconds"), p("duration"), p("still"), nativeOp = "freezeFrame", note = "Native freezeFrame requires a media item for video stills."),
         cap("detach_audio", "audio", "Moves a video's sound to its own clip.", p("clip_id"), nativeOp = "detachAudio"),
         cap("reattach_audio", "audio", "Moves detached sound back into its video.", p("clip_id"), nativeOp = "reattachAudio"),
         cap("set_beats", "audio", "Stores beat marks for music synchronisation.", p("media_id", "string", true), p("marks", "array", true), nativeOp = "setTimelineExtra"),
-        cap("detect_beats", "audio", "Runs native onset detection on a clip and stores beat marks; use dense=true for more hits.", p("clip_id", "string"), p("dense", "boolean")),
+        cap("detect_beats", "audio", "Runs native onset detection on a clip and stores beat marks; use dense=true for more hits.", p("clip_id", "string"), p("dense", "boolean"), nativeOp = null),
         cap("match_loudness", "audio", "Brings other clips' sound to the selected clip's native measured loudness.", p("clip_id", "string"), p("on", "boolean"), nativeOp = null),
         cap("track_object", "tracking", "Makes an overlay follow a point in the native footage; x/y are fractions 0..1. Uses native patch tracking, not generic object detection.", p("clip_id", "string"), p("x", "number"), p("y", "number"), nativeOp = null),
         cap("track_camera", "tracking", "Native camera tracking keeps a point centred by moving and zooming the video; x/y fractions 0..1, zoom>=1.", p("clip_id", "string"), p("x", "number"), p("y", "number"), p("zoom", "number"), nativeOp = null),
@@ -134,6 +136,8 @@ object EditorCapabilityCatalog {
 
         // Remaining native Command ops exposed through native_command
         cap("removeMedia", "native", "Removes a bin item and its clips.", p("mediaId", "string", true), destructive = true),
+        cap("mergeClips", "native", "Rejoins continuous clip pieces.", p("clipIds", "array", true)),
+        cap("consolidateClips", "native", "Replaces rendered clips with a media item.", p("clipIds", "array", true), p("item", "object", true)),
         cap("setMediaPlaceholder", "native", "Marks a bin item as a template slot.", p("mediaId"), p("placeholder")),
         cap("fillSlot", "native", "Fills a template slot with a file.", p("mediaId"), p("item")),
         cap("addClipAtFirstFree", "native", "Adds media to the first free lane.", p("mediaId"), p("start")),
@@ -141,7 +145,6 @@ object EditorCapabilityCatalog {
         cap("addLayerClip", "native", "Adds a picture or sound layer.", p("trackId"), p("start"), p("duration"), p("effectId"), p("name"), p("sound")),
         cap("replaceClipMedia", "native", "Repoints a clip at probed media.", p("clipId"), p("item"), p("sourceStart"), p("enhanced"), p("offset")),
         cap("setClipEnhanced", "native", "Shows an enhanced copy or the original.", p("clipId"), p("on")),
-        cap("consolidateClips", "native", "Replaces rendered clips with a media item.", p("clipIds"), p("item")),
         cap("updateClip", "native", "Applies a validated native ClipPatch.", p("clipId"), p("patch")),
         cap("addTrack", "native", "Adds a track.", p("bottom")),
         cap("removeTrack", "native", "Removes a track and its clips.", p("trackId"), destructive = true),
@@ -181,7 +184,7 @@ object EditorCapabilityCatalog {
         "frameClip", "detachAudio", "reattachAudio", "addTrack", "removeTrack", "setTrackFlag",
         "insertTrack", "moveTrack", "setTimelineExtra", "addTimeline", "removeTimeline",
         "setTimelineVideo", "setTimelineBackground", "setTimelineLinkage", "renameTimeline",
-        "selectTimeline",
+        "selectTimeline", "moveTimeline", "addFont", "removeFont", "updateMediaPath", "setMediaColorRange",
     )
 
     fun find(name: String): Capability? = byName[name.lowercase()] ?: capabilities.firstOrNull {

@@ -32,9 +32,12 @@ class EditorCapabilityCatalogTest {
             "add_media", "merge_clips", "detach_audio", "set_text_style", "native_command",
             "search_editing_knowledge", "get_editing_article", "mcp_call",
             "list_speech_models", "run_speech_job", "inspect_footage", "inspect_project", "match_loudness", "track_object", "track_camera",
+            "add_clips_in_sequence", "replace_clip_media",
         )))
         assertTrue(EditorCapabilityCatalog.find("setclipkey")?.name == "set_clip_key")
         assertFalse(EditorCapabilityCatalog.nativeOps.contains("matchClip"))
+        assertFalse(EditorCapabilityCatalog.nativeOps.contains("batch"))
+        assertTrue(EditorCapabilityCatalog.nativeOps.containsAll(listOf("moveTimeline", "addFont", "updateMediaPath", "setMediaColorRange")))
     }
 
     @Test
