@@ -861,16 +861,27 @@ object EditorActionRegistry {
         val key = args.optionalString("chain") ?: "videoEffects"
         val chain = copy(chain(args, context, clip, key))
         val entry = effectEntry(args, chain)
-        val id = args.optionalString("effect_id")
         val item = chain.getJSONObject(entry)
         val params = JSONObject(item.optJSONObject("params")?.toString() ?: "{}")
         val param = args.optionalString("param") ?: args.optionalString("key") ?: throw IllegalArgumentException("key is required")
-        val value = args.number("value", 0.0)
         val packageItem = nativePackages(if (key == "filters") "audio" else "effect").firstOrNull { it.id == item.optString("id") }
-        packageItem?.params?.firstOrNull { it.key == param }?.let {
-            require(value in it.min..it.max) { "$param must be ${it.min}..${it.max}" }
-        }
-        params.put(param, value)
+        val descriptor = packageItem?.params?.firstOrNull { it.key == param }
+        if (args.has("value")) {
+            val value = args.number("value", 0.0)
+            descriptor?.let { require(value in it.min..it.max) { "$param must be ${it.min}..${it.max}" } }
+            params.put(param, value)
+        } else if (args.has("delta")) {
+            val current = (params.opt(param) as? Number)?.toDouble() ?: descriptor?.default ?: 0.0
+            val next = (current + args.number("delta", 0.0)).coerceIn(
+                descriptor?.min ?: Double.MIN_VALUE, descriptor?.max ?: Double.MAX_VALUE)
+            params.put(param, next)
+        } else if (args.has("percent")) {
+            require(descriptor != null) { "percent needs a native parameter with a known range" }
+            val percent = args.number("percent", 0.0)
+            require(percent in 0.0..100.0) { "percent must be 0..100" }
+            val fraction = percent / 100.0
+            params.put(param, descriptor.min + (descriptor.max - descriptor.min) * fraction)
+        } else throw IllegalArgumentException("value, delta or percent is required")
         item.put("params", params); chain.put(entry, item)
         return patchChain(clip.id, key, chain, "Sets an effect parameter on ${clip.id}.")
     }

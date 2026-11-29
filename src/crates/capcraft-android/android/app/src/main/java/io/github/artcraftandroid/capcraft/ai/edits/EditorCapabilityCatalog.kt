@@ -84,7 +84,7 @@ object EditorCapabilityCatalog {
         cap("add_video_effect", "effects", "Adds or configures one native effect package by id.", p("clip_id", "string"), p("effect_id", "string", true), p("params", "object"), nativeOp = "updateClip"),
         cap("remove_video_effect", "effects", "Removes an effect by id or chain index.", p("clip_id", "string"), p("effect_id", "string"), p("index", "integer"), nativeOp = "updateClip"),
         cap("reorder_video_effect", "effects", "Moves an effect inside the chain.", p("clip_id", "string"), p("from", "integer", true), p("to", "integer", true), nativeOp = "updateClip"),
-        cap("set_effect_param", "effects", "Sets one numeric effect parameter, with validation left to the engine.", p("clip_id", "string"), p("effect_id", "string", true), p("key", "string", true), p("value", "number", true), nativeOp = "updateClip"),
+        cap("set_effect_param", "effects", "Sets one native effect parameter by value, delta, or percent of its native range.", p("clip_id"), p("effect_id"), p("key", "string", true), p("value", "number"), p("delta", "number"), p("percent", "number"), nativeOp = "updateClip"),
         cap("add_effect_layer", "effects", "Adds an adjustable effect layer over everything below it.", p("effect_id", "string", true), p("name", "string"), p("start_seconds"), p("duration_seconds"), nativeOp = "addLayerClip"),
         cap("set_audio_filters", "audio", "Replaces a clip's audio filter chain.", p("clip_id", "string"), p("filters", "array", true), nativeOp = "updateClip"),
         cap("add_audio_filter", "audio", "Adds or configures one audio package.", p("clip_id", "string"), p("effect_id", "string", true), p("params", "object"), nativeOp = "updateClip"),

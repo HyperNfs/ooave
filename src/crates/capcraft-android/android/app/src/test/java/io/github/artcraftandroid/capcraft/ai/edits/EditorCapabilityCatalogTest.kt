@@ -89,6 +89,32 @@ class EditorCapabilityCatalogTest {
     }
 
     @Test
+    fun effectParameterSupportsValueDeltaAndPercent() {
+        EditorActionRegistry.packagesOverride = { listOf(
+            EditorActionRegistry.Package("capcraft.glitch", "Glitch", "effect", "Glitch", emptyList(), "0.5",
+                listOf(EditorActionRegistry.Param("amount", "Amount", 0.0, 100.0, 50.0, 1.0, "%")))
+        ) }
+        val clipJson = mapOf("c1" to JSONObject().put("videoEffects", JSONArray().put(
+            JSONObject().put("id", "capcraft.glitch").put("params", JSONObject().put("amount", 40.0)))))
+        val local = context.copy(clipJson = clipJson)
+        val byValue = EditorActionRegistry.execute("set_effect_param", JSONObject()
+            .put("key", "amount").put("value", 70.0), local)
+        assertTrue(byValue.error, byValue.ok)
+        val byDelta = EditorActionRegistry.execute("set_effect_param", JSONObject()
+            .put("key", "amount").put("delta", 20.0), local)
+        assertTrue(byDelta.error, byDelta.ok)
+        val byPercent = EditorActionRegistry.execute("set_effect_param", JSONObject()
+            .put("key", "amount").put("percent", 100.0), local)
+        assertTrue(byPercent.error, byPercent.ok)
+        val params = byPercent.commands.single().getJSONObject("patch").getJSONArray("videoEffects")
+            .getJSONObject(0).getJSONObject("params")
+        assertEquals(100.0, params.getDouble("amount"), 0.001)
+        assertTrue(EditorActionRegistry.execute("set_effect_param", JSONObject()
+            .put("key", "amount").put("value", 120.0), local).error.isNullOrEmpty().not())
+        EditorActionRegistry.packagesOverride = { emptyList() }
+    }
+
+    @Test
     fun textAndShapeAdditionsUseNativeStyleFields() {
         val text = EditorActionRegistry.execute("add_text", JSONObject()
             .put("text", "TARGET ACQUIRED").put("at_seconds", 5.0)
