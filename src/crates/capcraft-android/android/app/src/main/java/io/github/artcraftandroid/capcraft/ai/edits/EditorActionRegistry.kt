@@ -579,7 +579,7 @@ object EditorActionRegistry {
         val before = (down - fade).coerceIn(clip.startSeconds, end)
         val after = (up + fade).coerceIn(clip.startSeconds, end)
         if (before < down) commands += command(before, restore)
-        commands += command(down, level) + command(up, level)
+        commands += listOf(command(down, level), command(up, level))
         if (after > up) commands += command(after, restore)
         return Result(true, commands, "Adds ${commands.size} native volume keys to duck ${clip.id} at ${fmt(start)}s.")
     }
