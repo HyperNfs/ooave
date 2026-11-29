@@ -899,7 +899,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         onResult(result)
     }
 
-    /** Starts a long native speech job requested by AI. The engine applies the result through its own native session. */
+    /** Starts a long native speech/tracking job requested by AI. The engine applies the result through its own native session. */
     fun runAiSpeechJob(call: org.json.JSONObject) {
         val s = session ?: return
         val args = call.optJSONObject("arguments") ?: org.json.JSONObject()
@@ -907,6 +907,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             when (parsed) {
                 is AiAsyncJobs.Request.TextToSpeech -> parsed.copy(clipId = parsed.clipId.ifBlank { selected.orEmpty() })
                 is AiAsyncJobs.Request.IsolateVoice -> parsed.copy(clipId = parsed.clipId.ifBlank { selected.orEmpty() })
+                is AiAsyncJobs.Request.TrackObject -> parsed.copy(clipId = parsed.clipId.ifBlank { selected.orEmpty() })
+                is AiAsyncJobs.Request.TrackCamera -> parsed.copy(clipId = parsed.clipId.ifBlank { selected.orEmpty() })
                 else -> parsed
             }
         } ?: run {

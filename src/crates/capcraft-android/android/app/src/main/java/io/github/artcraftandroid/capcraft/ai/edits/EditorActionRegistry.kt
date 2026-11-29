@@ -186,6 +186,7 @@ object EditorActionRegistry {
         "list_editing_topics", "search_editing_knowledge", "get_editing_article",
         "list_animations", "list_effect_packages", "mcp_call",
         "list_speech_models", "run_speech_job", "inspect_footage", "match_loudness",
+        "track_object", "track_camera",
     )
 
     private const val BEATS_KEY = "capcraftBeats"
