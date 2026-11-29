@@ -32,6 +32,11 @@ object AiMediaAnalysis {
                 .put("start_seconds", from / 1_000_000.0)
                 .put("end_seconds", to / 1_000_000.0)
                 .put("scene_hints", hints)
+                .put("sample_frame_times_seconds", JSONArray().also { a ->
+                    val n = sampling.frames.coerceIn(2, 60)
+                    for (i in 0 until n) a.put((i + 0.5) * (to - from) / n / 1_000_000.0 + from / 1_000_000.0)
+                })
+                .put("frames_extracted", runCatching { frames(path, from, to, 3, 160).size }.getOrDefault(0))
                 .put("audio_peaks", JSONArray().also { array ->
                     peaks?.let { p -> (0 until 8).forEach { k -> array.put(p[k * p.size / 8]) } }
                 })
@@ -44,7 +49,8 @@ object AiMediaAnalysis {
             .put("file_bytes", runCatching { File(path).length() }.getOrDefault(0L))
             .put("section_count", sectionCount)
             .put("sections", sections)
-            .put("limitations", "Brightness and waveform peaks are local signals, not visual recognition, speech recognition or beat detection.")
+            .put("visual_frames_available", runCatching { frames(path, 0, duration, 4, 160).isNotEmpty() }.getOrDefault(false))
+            .put("limitations", "Brightness and waveform peaks are local signals, not visual recognition, speech recognition or beat detection. Visual frames are extracted when decoding succeeds and are only sent to a vision-capable model when explicitly attached.")
     }
 
     /** Extracts small JPEG frames from a decoded video for an explicitly vision-capable model. */

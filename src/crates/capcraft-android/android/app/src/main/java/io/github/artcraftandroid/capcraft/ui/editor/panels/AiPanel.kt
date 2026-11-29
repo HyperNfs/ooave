@@ -38,6 +38,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.artcraftandroid.capcraft.ai.AgentEngine
+import io.github.artcraftandroid.capcraft.ai.AiWorkflows
 import io.github.artcraftandroid.capcraft.ai.AgentQueue
 import io.github.artcraftandroid.capcraft.ai.EditOperation
 import io.github.artcraftandroid.capcraft.ai.EditingPlan
@@ -45,6 +46,7 @@ import io.github.artcraftandroid.capcraft.ai.edits.AiActionCodec
 import io.github.artcraftandroid.capcraft.ai.edits.EditorActionRegistry
 import io.github.artcraftandroid.capcraft.ai.edits.EditorCapabilityCatalog
 import io.github.artcraftandroid.capcraft.ai.media.AiAttachment
+import io.github.artcraftandroid.capcraft.ai.media.AiAttachmentAnalysis
 import io.github.artcraftandroid.capcraft.ai.media.AiMediaAnalysis
 import io.github.artcraftandroid.capcraft.ai.providers.ChatMessage
 import io.github.artcraftandroid.capcraft.ai.providers.OpenAiCompatibleProvider
@@ -84,6 +86,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
     var analysis by remember { mutableStateOf<String?>(null) }
     var queue by remember { mutableStateOf<List<AgentQueue.Item>>(emptyList()) }
     var connection by remember { mutableStateOf<String?>(null) }
+    var workState by remember { mutableStateOf("Ready") }
     var queueRunning by remember { mutableStateOf(false) }
     var queueCancelled by remember { mutableStateOf(false) }
     var attachedId by remember { mutableStateOf(initialAttachedId) }
@@ -173,51 +176,56 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
             .put("rows", if (full) rows else JSONArray())
     }
 
+    suspend fun analyzeRequest(words: String): JSONObject = withContext(Dispatchers.IO) {
+        workState = "Preparing media"
+        val out = JSONObject()
+        val urls = AiWorkflows.youtubeUrls(words)
+        if (urls.isNotEmpty()) {
+            out.put("youtube_reference", AiWorkflows.youtubeReference(urls, attachments.any { it.isVideo }))
+        }
+        runCatching {
+            val clips = vm.timeline?.rows?.flatMap { it.clips }.orEmpty().map { c ->
+                AiWorkflows.ClipRef(c.id, c.trackId, c.kind.toString(), c.path, c.mediaDurationUs.coerceAtLeast(c.durationUs), c.sourceStartUs)
+            }
+            val trackId = AiWorkflows.trackIdOf(clips, attachedId, vm.selected)
+            val ids = AiWorkflows.requestedClipIds(words, mode, clips, trackId, attachments.any { it.isVideo })
+            out.put("scope_clips", JSONArray(ids))
+            workState = if (ids.size > 1) "Analyzing ${ids.size} clips" else "Analyzing media"
+            out.put("media", AiWorkflows.analyzeClips(clips, ids) { path, duration ->
+                AiMediaAnalysis.analyze(path, vm.path, duration)
+            })
+            workState = "Analyzing attached reference video"
+            out.put("reference_videos", JSONArray().also { references ->
+                attachments.filter { it.isVideo && it.uri != null }.take(4).forEach { item ->
+                    references.put(JSONObject().put("attachment_id", item.id).put("name", item.name).put(
+                        "analysis", AiAttachmentAnalysis.analyze(context, item.uri!!, item.durationMs, vm.path).analysis))
+                }
+            })
+            workState = "Inspecting timeline"
+            out.put("timeline", JSONArray().also { a ->
+                EditorActionRegistry.execute("analyze_timeline", JSONObject(), vm.editorContext(attachedId))
+                    .feedback.let { runCatching { a.put(JSONObject(it)) }.getOrElse { _ -> a.put(it) } }
+            })
+        }.onFailure { out.put("analysis_failed", true).put("error", it.message ?: "Analysis failed") }
+        withContext(Dispatchers.Main) { workState = "Analysis finished" }
+        out
+    }
+
     fun analyzeRequest() {
         if (busy) return
         error = null
         busy = true
-        scope.launch(Dispatchers.IO) {
-            val out = JSONObject()
-            runCatching {
-                val clips = vm.timeline?.rows?.flatMap { it.clips }.orEmpty()
-                val targets = when {
-                    prompt.contains("track", true) -> {
-                        val id = attachedId?.let { vm.rowOf(it)?.trackId } ?: vm.selected?.let { vm.rowOf(it)?.trackId }
-                        val found = clips.filter { id != null && it.trackId == id }
-                        if (found.isEmpty()) clips else found
-                    }
-                    prompt.contains("entire video", true) || prompt.contains("whole video", true) ||
-                        prompt.contains("all footage", true) || mode == AiMode.LARGE -> {
-                        if (attachments.any { it.isVideo }) clips else if (attachedId != null) clips.filter { it.id == attachedId } else clips
-                    }
-                    else -> clips.filter { it.id == attachedId || it.id == vm.selected }
-                }
-                out.put("scope_clips", JSONArray(targets.map { it.id }))
-                out.put("media", JSONArray(targets.filter { it.path.isNotBlank() }.take(12).map { c ->
-                    AiMediaAnalysis.analyze(c.path, vm.path, c.mediaDurationUs.coerceAtLeast(c.durationUs))
-                }))
-                out.put("timeline", JSONArray().also { a ->
-                    EditorActionRegistry.execute("analyze_timeline", JSONObject(), vm.editorContext(attachedId))
-                        .feedback.let { runCatching { a.put(JSONObject(it)) }.getOrElse { _ -> a.put(it) } }
-                })
-                attachments.filter { it.isVideo }.take(4).forEach { item ->
-                    val resolver = context.contentResolver
-                    val temp = java.io.File.createTempFile("ooave-ref-", ".bin", context.cacheDir)
-                    runCatching {
-                        item.uri?.let { uri -> resolver.openInputStream(uri)?.use { input -> temp.outputStream().use { input.copyTo(it, 1 shl 16) } } }
-                        if (temp.length() > 0) out.put("reference_videos", JSONArray().put(
-                            JSONObject().put("attachment_id", item.id).put("analysis",
-                                AiMediaAnalysis.analyze(temp.absolutePath, vm.path, 0L)),
-                        ))
-                    }
-                    temp.delete()
-                }
-            }.onFailure { out.put("error", it.message ?: "Analysis failed") }
-            withContext(Dispatchers.Main) {
-                analysis = out.toString(2)
-                busy = false
+        workState = "Preparing"
+        scope.launch {
+            val out = analyzeRequest(prompt)
+            analysis = out.toString(2)
+            val failed = out.optBoolean("analysis_failed") ||
+                out.optJSONObject("media")?.optBoolean("analysis_failed") == true
+            if (failed && !out.has("youtube_reference")) {
+                error = AiWorkflows.visibleFailure(out.optString("error"))
             }
+            busy = false
+            workState = "Ready"
         }
     }
 
@@ -274,18 +282,60 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
         proposal = null
         pendingCall = null
         busy = true
-        val snapshot = snapshot(full = mode == AiMode.LARGE)
-        val hasYouTube = hasYouTubeUrl(words)
-        val request = JSONObject()
-            .put("timeline", snapshot)
-            .put("request", words)
-            .put("analysis", analysis?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject.NULL)
-            .put("youtube_urls", JSONArray(Regex("""https?://\S+""").findAll(words).map { it.value }.filter {
-                it.contains("youtu.be") || it.contains("youtube.com")
-            }.toList()))
-            .toString()
+        workState = "Preparing"
+        val urls = AiWorkflows.youtubeUrls(words)
+        val hasYouTube = urls.isNotEmpty()
+        val videoAttachment = attachments.any { it.isVideo }
+        val needsAnalysis = videoAttachment || words.contains("track", true) ||
+            words.contains("analy", true) || words.contains("every", true) ||
+            words.contains("all footage", true) || words.contains("whole video", true) ||
+            words.contains("entire video", true) || mode == AiMode.LARGE || hasYouTube
+        val youtubeReference = if (hasYouTube) AiWorkflows.youtubeReference(urls, videoAttachment) else null
+        var analyzed: JSONObject? = null
         val selectedImages = attachments.filter { !it.isVideo && it.imageBytes != null }.take(4)
         scope.launch {
+            if (needsAnalysis) {
+                workState = "Preparing analysis"
+                analyzed = analyzeRequest(words)
+                val media = analyzed?.optJSONObject("media")
+                val refs = analyzed?.optJSONArray("reference_videos")
+                val refFrames = (0 until (refs?.length() ?: 0)).sumOf { ref ->
+                    refs?.getJSONObject(ref)?.optJSONObject("analysis")?.optInt("frames_extracted", 0) ?: 0
+                }
+                val mediaFrames = media?.optInt("decoded_frame_count", 0) ?: 0
+                val failed = analyzed?.optBoolean("analysis_failed") == true ||
+                    media?.optBoolean("analysis_failed") == true ||
+                    (videoAttachment && refFrames == 0)
+                if (failed) {
+                    error = AiWorkflows.visibleFailure(analyzed?.optString("error"))
+                    analysis = analyzed?.toString(2)
+                    busy = false
+                    workState = "Failed"
+                    return@launch
+                }
+                analysis = analyzed?.toString(2)
+            }
+            workState = "Sending results to AI"
+            val requestJson = AiWorkflows.requestJson(
+                words, analyzed ?: analysis?.let { runCatching { JSONObject(it) }.getOrNull() },
+                attachments, urls,
+            ).put("timeline", snapshot(full = mode == AiMode.LARGE))
+            val videoImages = attachments.filter { it.isVideo && it.uri != null }.take(2).flatMap { item ->
+                AiAttachmentAnalysis.visualFrameDataUrls(context, item.uri!!, item.durationMs)
+            }
+            val mediaParts = analyzed?.optJSONObject("media")?.optJSONArray("clips")?.let { clips ->
+                (0 until clips.length()).take(4).flatMap { i ->
+                    val clip = clips.optJSONObject(i) ?: return@flatMap emptyList()
+                    val path = clip.optString("media_path")
+                    val durationUs = ((clip.optJSONObject("analysis")?.optDouble("duration_seconds", 0.0) ?: 0.0) * 1_000_000L).toLong()
+                    if (path.isBlank() || durationUs <= 0L) emptyList() else
+                        AiMediaAnalysis.frames(path, 0, durationUs, 3, 160)
+                            .map(io.github.artcraftandroid.capcraft.ai.providers.OpenAiCompatibleProvider::dataUrl)
+                }
+            }.orEmpty()
+            val hasVideoFrames = videoAttachment && (videoImages.isNotEmpty() || mediaParts.isNotEmpty())
+            workState = if (videoAttachment && !hasVideoFrames) "Video frames unavailable to model; sending evidence only" else "Sending results to AI"
+            val request = requestJson.put("visual_frames_attached", hasVideoFrames).toString()
             val send: AgentEngine.ChatSender = AgentEngine.ChatSender { messages ->
                 OpenAiCompatibleProvider.chat(
                     config,
@@ -294,7 +344,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                             message.role, if (index == 0) systemPrompt(mode, modeConfig.autoApply) else message.content,
                             if (index == messages.lastIndex) selectedImages.map { image ->
                                 OpenAiCompatibleProvider.dataUrl(image.imageBytes!!)
-                            } else emptyList(),
+                            } + videoImages + mediaParts else emptyList(),
                         )
                     },
                     if (mode == AiMode.SMALL) modeConfig.smallTemperature else modeConfig.largeTemperature,
@@ -358,6 +408,16 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                 }
             }
             busy = false
+            workState = "Planning complete"
+            youtubeReference?.let { reference ->
+                val message = reference.optString("message")
+                if (message.isNotBlank()) analysis = (analysis.orEmpty() + "\n" + message).take(8000)
+                if (mode == AiMode.LARGE) {
+                    error = null
+                    pendingCall = null
+                    proposal = null
+                }
+            }
             outcome.onSuccess { result ->
                 val plan = result.plan
                 if (result.error != null) {
@@ -383,6 +443,8 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                     proposal = vm.validateEditorActions(result.calls)
                 }
             }.onFailure { error = it.message ?: "AI request failed" }
+            youtubeReference?.let { workState = "YouTube reference: ${it.optString("status")}" }
+                ?: run { workState = "Ready" }
         }
     }
 
@@ -478,6 +540,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                     })
                 }
             }
+            Text("Work: $workState", style = Type.Tiny)
             Text("Auto-apply: ${if (modeConfig.autoApply) "on" else "approve each edit"}.", style = Type.Tiny)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Use", style = Type.Tiny, color = Palette.Accent, modifier = Modifier.clickable {
@@ -580,7 +643,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                         color = if (busy || prompt.isBlank() || config == null) Palette.TextSecondary else Palette.OnAccent)
                 }
             }
-            if (busy) {
+            if (busy || (workState !in setOf("Ready", "Planning complete") && !workState.startsWith("YouTube reference:"))) {
                 Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.Accent, trackColor = Palette.Divider)
             }
