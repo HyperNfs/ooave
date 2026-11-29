@@ -74,22 +74,36 @@ object AiWorkflows {
             val frames = media.optJSONArray("sections")?.let { sections ->
                 (0 until sections.length()).sumOf { sections.optJSONObject(it)?.optInt("frames_extracted", 0) ?: 0 }
             } ?: 0
+            val failed = frames == 0 || media.optBoolean("analysis_failed", false)
+            val error = when {
+                failed && media.optString("error", "").isNotBlank() -> media.optString("error")
+                frames == 0 -> "No frames decoded from clip"
+                media.optBoolean("analysis_failed", false) -> "Analyzer reported failure with no details"
+                else -> ""
+            }
             results.put(JSONObject().put("clip_id", id).put("track_id", clip.trackId)
                 .put("name", clip.nameOrId()).put("media_path", path)
                 .put("frames_extracted", frames)
-                .put("analysis_failed", frames == 0 || media.optBoolean("analysis_failed"))
-                .put("error", if (frames == 0) "No frames decoded from clip" else media.optString("error", null))
+                .put("analysis_failed", failed)
+                .put("error", error.ifBlank { JSONObject.NULL })
                 .put("analysis", media))
         }
         val decoded = (0 until results.length()).sumOf { results.optJSONObject(it)?.optInt("frames_extracted", 0) ?: 0 }
+        val clipErrors = (0 until results.length()).mapNotNull { results.optJSONObject(it)?.optString("error", "")?.takeIf { e -> e.isNotBlank() } }
+        val failed = ids.isNotEmpty() && decoded == 0
+        val error = when {
+            failed && clipErrors.isNotEmpty() -> clipErrors.first()
+            failed -> "No video frames could be decoded from any requested clip"
+            else -> ""
+        }
         return JSONObject()
             .put("scope", if (ids.size == 1) "selected" else if (ids.isEmpty()) "none" else "multi_clip")
             .put("requested_clip_count", ids.size)
             .put("analyzed_clip_count", (0 until results.length()).count { results.optJSONObject(it)?.optBoolean("analysis_failed", true) == false })
             .put("decoded_frame_count", decoded)
             .put("clips", results)
-            .put("analysis_failed", ids.isNotEmpty() && decoded == 0)
-            .put("error", if (ids.isNotEmpty() && decoded == 0) "No video frames could be decoded from any requested clip" else JSONObject.NULL)
+            .put("analysis_failed", failed)
+            .put("error", error.ifBlank { JSONObject.NULL })
     }
 
     private fun ClipRef.nameOrId(): String = id
