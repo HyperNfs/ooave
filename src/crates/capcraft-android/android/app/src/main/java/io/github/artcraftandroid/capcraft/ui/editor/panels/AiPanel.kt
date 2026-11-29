@@ -297,25 +297,25 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
             }
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
-                    val validated: (JSONArray) -> EditorActionRegistry.Result = { calls ->
+                    fun validated(calls: JSONArray): EditorActionRegistry.Result {
                         var result = vm.validateEditorActions(calls)
-                        if (!result.ok) return@validated result
+                        if (!result.ok) return result
                         for (i in 0 until calls.length()) {
                             val call = calls.getJSONObject(i)
                             if (!AiActionCodec.isMcp(call)) continue
                             val arguments = call.optJSONObject("arguments") ?: JSONObject()
                             val repo = io.github.artcraftandroid.capcraft.mcp.McpServerRepository(context)
                             val server = repo.list().firstOrNull { it.id == arguments.optString("server_id") && it.enabled }
-                                ?: return@validated EditorActionRegistry.Result(false, error = "Unknown MCP server")
+                                ?: return EditorActionRegistry.Result(false, error = "Unknown MCP server")
                             val tool = repo.cachedTools().firstOrNull { it.name == arguments.optString("tool") }
-                                ?: return@validated EditorActionRegistry.Result(false, error = "MCP tool not discovered")
-                            if (!tool.readOnly) return@validated EditorActionRegistry.Result(false, error = "MCP tool is not read-only")
+                                ?: return EditorActionRegistry.Result(false, error = "MCP tool not discovered")
+                            if (!tool.readOnly) return EditorActionRegistry.Result(false, error = "MCP tool is not read-only")
                             val client = io.github.artcraftandroid.capcraft.mcp.McpClient(server, repo.token(server.id))
                             client.initialize()
                             val output = client.call(tool.name, arguments.optJSONObject("arguments") ?: JSONObject())
                             result = EditorActionRegistry.Result(true, feedback = (result.feedback + "\n" + output).take(8_000))
                         }
-                        result
+                        return result
                     }
                     val discovery = AgentEngine.runToolLoop(send, "", request, callTool = { tool ->
                         val args = runCatching { JSONObject(tool.args) }.getOrDefault(JSONObject())
@@ -327,18 +327,17 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                             if (result.ok) result.feedback.take(8_000) else "Rejected: ${result.error}"
                         }
                     }, maxRounds = if (mode == AiMode.LARGE) 8 else 2)
-                    if (discovery.error == null) {
-                        val reply = discovery.messages.lastOrNull { it.role == "assistant" }?.content.orEmpty()
-                        val call = runCatching { AiActionCodec.parse(reply) }.getOrNull()
-                        if (call != null) {
-                            return@runCatching AgentEngine.Outcome(
-                                calls = AiActionCodec.callsOf(call),
-                                messages = discovery.messages,
-                                plan = EditingPlan.from(reply),
-                            )
-                        }
+                    val lastReply = discovery.messages.lastOrNull { it.role == "assistant" }?.content.orEmpty()
+                    val parsed = runCatching { AiActionCodec.parse(lastReply) }.getOrNull()
+                    if (parsed != null) {
+                        AgentEngine.Outcome(
+                            calls = AiActionCodec.callsOf(parsed),
+                            messages = discovery.messages,
+                            plan = EditingPlan.from(lastReply),
+                        )
+                    } else {
+                        AgentEngine.plan(send, "", request, validate = { validated(it) })
                     }
-                    AgentEngine.plan(send, "", request, validate = validated)
                 }
             }
             busy = false

@@ -32,7 +32,7 @@ object AgentEngine {
         maxRetries: Int = 2,
     ): Outcome = withContext(Dispatchers.Default) {
         val conversation = mutableListOf(Message("system", system), Message("user", prompt))
-        repeat(maxRetries + 1) {
+        for (attempt in 0..maxRetries) {
             val reply = sender.send(conversation.toList())
             val plan = EditingPlan.from(reply)
             if (plan != null) {

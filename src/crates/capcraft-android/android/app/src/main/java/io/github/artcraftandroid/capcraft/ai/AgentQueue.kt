@@ -76,16 +76,20 @@ object AgentQueue {
                 last
             }
             val after = withContext(Dispatchers.Main.immediate) { vm.timelineVersion }
-            val verification = if (result.ok && verifierEnabled()) {
-                runCatching { verifier(item, before.toString(), after.toString()) }
-                    .getOrDefault(false) to "verified by model (before revision $before, after $after)"
+            var verificationPassed = true
+            var verificationDetails = "read-only or untracked operation"
+            if (result.ok && verifierEnabled()) {
+                val modelPassed = runCatching { verifier(item, before.toString(), after.toString()) }.getOrDefault(false)
+                verificationPassed = modelPassed
+                verificationDetails = "verified by model (before revision $before, after $after)"
             } else if (result.ok && item.commands.length() > 0 && item.commands.getJSONObject(0).optString("action") !in readOnly) {
-                after > before to "timeline revision $before -> $after"
-            } else true to "read-only or untracked operation"
-            val next = if (result.ok && verification.first) EditOperation.Status.COMPLETED else EditOperation.Status.FAILED
+                verificationPassed = after > before
+                verificationDetails = "timeline revision $before -> $after"
+            }
+            val next = if (result.ok && verificationPassed) EditOperation.Status.COMPLETED else EditOperation.Status.FAILED
             state[index] = item.copy(
-                operation = item.operation.copy(status = next, error = if (verification.first) result.error else "Verification failed: ${verification.second}"),
-                report = "${result.feedback.ifBlank { result.error ?: "" }} — ${verification.second}",
+                operation = item.operation.copy(status = next, error = if (verificationPassed) result.error else "Verification failed: $verificationDetails"),
+                report = "${result.feedback.ifBlank { result.error ?: "" }} — $verificationDetails",
             )
             if (result.ok) completed += item.operation.id
             onProgress(state.toList())
