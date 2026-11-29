@@ -57,10 +57,15 @@ class EditorCapabilityCatalogTest {
 
     @Test
     fun timelineAnalysisFindsOverlapsAndGaps() {
-        val result = EditorActionRegistry.execute("analyze_timeline", JSONObject(), context)
+        val analysisContext = context.copy(clips = listOf(
+            AiEditPlanner.ClipInfo("c1", "A", "", "video", "t1", 0.0, 3.0),
+            AiEditPlanner.ClipInfo("c2", "B", "", "video", "t1", 2.0, 2.0),
+            AiEditPlanner.ClipInfo("c3", "C", "", "video", "t1", 6.0, 1.0),
+        ))
+        val result = EditorActionRegistry.execute("analyze_timeline", JSONObject(), analysisContext)
         assertTrue(result.ok)
         val analysis = JSONObject(result.feedback)
-        assertEquals(2, analysis.getInt("clip_count"))
+        assertEquals(3, analysis.getInt("clip_count"))
         assertEquals(1, analysis.getJSONArray("overlaps").length())
         assertTrue(analysis.getJSONArray("gaps").length() > 0)
     }
