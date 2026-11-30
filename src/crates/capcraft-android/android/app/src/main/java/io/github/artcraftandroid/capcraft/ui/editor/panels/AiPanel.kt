@@ -179,13 +179,9 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
     }
 
     /** Builds real frame batches; returns empty batches when decoding produces no frames. */
-    fun visualBatchesBlocking(analyzed: JSONObject?): List<AiVisualUnderstanding.ClipFrames> = runBlocking(Dispatchers.IO) {
-        visualBatches(analyzed)
-    }
-
-    suspend fun visualBatches(analyzed: JSONObject?): List<AiVisualUnderstanding.ClipFrames> = withContext(Dispatchers.IO) {
+    fun visualBatches(analyzed: JSONObject? = null): List<AiVisualUnderstanding.ClipFrames> = runBlocking(Dispatchers.IO) {
         val batches = mutableListOf<AiVisualUnderstanding.ClipFrames>()
-        attachments.filter { it.isVideo && it.uri != null }.take(2).forEach { item ->
+        attachments.filter { it.isVideo && it.uri != null }.take(4).forEach { item ->
             val id = "attachment:${item.id}"
             val images = AiAttachmentAnalysis.visualFrameDataUrls(context, item.uri!!, item.durationMs, 2)
             if (images.isNotEmpty()) batches += AiVisualUnderstanding.ClipFrames(
@@ -245,7 +241,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
 
     fun analyzeRequest() {
         if (busy) return
-        var batches = visualBatchesBlocking(null)
+        var batches = visualBatches()
         error = null
         busy = true
         workState = "Preparing"
