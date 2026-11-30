@@ -120,10 +120,11 @@ object AiVisualUnderstanding {
             frameCount += batch.images.size
             val outcome = runCatching { responder(batch) }.getOrElse { e ->
                 failed++
-                return@forEach results.put(JSONObject()
+                results.put(JSONObject()
                     .put("clip_id", batch.clipId)
                     .put("analysis_failed", true)
                     .put("error", e.message ?: "Vision request failed"))
+                return@forEach
             }
             val parsed = parse(outcome, setOf(batch.clipId))
             val errors = parsed.optJSONArray("errors") ?: JSONArray()
