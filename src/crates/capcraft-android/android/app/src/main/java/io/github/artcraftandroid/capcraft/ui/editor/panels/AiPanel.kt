@@ -307,14 +307,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
             error = "The selected provider has no API key. Add it in Settings > AI & Providers."
             return
         }
-        if (batches.isEmpty()) {
-            batches = attachments.filter { it.isVideo && it.uri != null }.take(4).mapNotNull { item ->
-                val images = AiAttachmentAnalysis.visualFrameDataUrls(context, item.uri!!, item.durationMs, 2)
-                if (images.isEmpty()) null else AiVisualUnderstanding.ClipFrames(
-                    "attachment:${item.id}",
-                    AiVisualUnderstanding.frameTimes(item.durationMs * 1_000L, images.size), images, "attached video ${item.name}")
-            }
-        }
+        var batches = visualBatches()
         error = null
         proposal = null
         pendingCall = null
