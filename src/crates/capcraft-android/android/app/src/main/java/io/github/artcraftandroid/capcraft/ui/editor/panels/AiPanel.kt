@@ -38,6 +38,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.artcraftandroid.capcraft.ai.AgentEngine
+import io.github.artcraftandroid.capcraft.ai.AiVisualUnderstanding
 import io.github.artcraftandroid.capcraft.ai.AiWorkflows
 import io.github.artcraftandroid.capcraft.ai.AgentQueue
 import io.github.artcraftandroid.capcraft.ai.EditOperation
@@ -174,6 +175,32 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
             .put("action_schemas", if (full) EditorCapabilityCatalog.catalogueJson() else JSONObject())
             .put("mcp_tools", JSONArray().also { a -> if (full) mcpTools.forEach { a.put(it.toJson()) } })
             .put("rows", if (full) rows else JSONArray())
+    }
+
+    /** Builds real frame batches; returns empty batches when decoding produces no frames. */
+    suspend fun visualBatches(analyzed: JSONObject?): List<AiVisualUnderstanding.ClipFrames> = withContext(Dispatchers.IO) {
+        val batches = mutableListOf<AiVisualUnderstanding.ClipFrames>()
+        attachments.filter { it.isVideo && it.uri != null }.take(2).forEach { item ->
+            val id = "attachment:${item.id}"
+            val images = AiAttachmentAnalysis.visualFrameDataUrls(context, item.uri!!, item.durationMs, 2)
+            if (images.isNotEmpty()) batches += AiVisualUnderstanding.ClipFrames(
+                id, AiVisualUnderstanding.frameTimes(item.durationMs * 1_000L, images.size), images, "attached reference video ${item.name}")
+        }
+        if (batches.size < 4) {
+            val clips = analyzed?.optJSONObject("media")?.optJSONArray("clips") ?: JSONArray()
+            (0 until clips.length()).take(4 - batches.size).forEach { i ->
+                val clip = clips.optJSONObject(i) ?: return@forEach
+                val path = clip.optString("media_path")
+                val durationUs = ((clip.optJSONObject("analysis")?.optDouble("duration_seconds", 0.0) ?: 0.0) * 1_000_000L).toLong()
+                if (path.isBlank() || durationUs <= 0L) return@forEach
+                val images = AiMediaAnalysis.frames(path, 0, durationUs, 2, 160)
+                    .map(io.github.artcraftandroid.capcraft.ai.providers.OpenAiCompatibleProvider::dataUrl)
+                if (images.isNotEmpty()) batches += AiVisualUnderstanding.ClipFrames(
+                    clip.optString("clip_id"), AiVisualUnderstanding.frameTimes(durationUs, images.size), images,
+                    "timeline clip ${clip.optString("name")}")
+            }
+        }
+        batches.take(4)
     }
 
     suspend fun analyzeRequest(words: String): JSONObject = withContext(Dispatchers.IO) {
@@ -315,11 +342,33 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                 }
                 analysis = analyzed?.toString(2)
             }
+            val wantsVisual = videoAttachment || mode == AiMode.LARGE || words.contains("visual", true) ||
+                words.contains("describe", true) || words.contains("what happens", true) || words.contains("scene", true)
+            var visual: JSONObject? = null
+            if (wantsVisual) {
+                workState = "Inspecting video frames"
+                val batches = visualBatches(analyzed)
+                visual = AiVisualUnderstanding.observe(batches, words, maxClips = 4) { batch ->
+                    OpenAiCompatibleProvider.chat(
+                        config,
+                        listOf(
+                            ChatMessage("system", AiVisualUnderstanding.SYSTEM),
+                            ChatMessage("user", AiVisualUnderstanding.prompt(batch, words), batch.images),
+                        ),
+                        0.0,
+                    )
+                }
+                analysis = (analysis.orEmpty() + "\nVisual observations: " + visual.toString(2)).take(8000)
+                if (visual.optBoolean("analysis_failed") && batches.isNotEmpty()) {
+                    error = "Visual analysis failed: ${visual.optString("error", "no usable model observations")}"
+                }
+            }
             workState = "Sending results to AI"
             val requestJson = AiWorkflows.requestJson(
                 words, analyzed ?: analysis?.let { runCatching { JSONObject(it) }.getOrNull() },
                 attachments, urls,
             ).put("timeline", snapshot(full = mode == AiMode.LARGE))
+                .put("visual_observations", visual ?: JSONObject.NULL)
             val videoImages = attachments.filter { it.isVideo && it.uri != null }.take(2).flatMap { item ->
                 AiAttachmentAnalysis.visualFrameDataUrls(context, item.uri!!, item.durationMs)
             }
@@ -609,7 +658,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text("Local analysis: frame sampling, scene-change hints and audio peaks. Frames go online only for a vision-capable model. Reference videos must be attached; a YouTube URL alone is not watched. Original recordings are never overwritten or published.", style = Type.Tiny)
+            Text("Local analysis: frame sampling, scene-change hints and audio peaks. Selected frames go online for visual observations when the model supports images; failures are shown, never guessed. Reference videos must be attached; a YouTube URL alone is not watched. Original recordings are never overwritten or published.", style = Type.Tiny)
             Box(
                 Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 160.dp)
                     .clip(RoundedCornerShape(8.dp)).background(Palette.Card).padding(12.dp),
@@ -711,7 +760,7 @@ private fun systemPrompt(mode: AiMode, autoApply: Boolean): String = """
     ${if (mode == AiMode.SMALL) """
     SMALL MODE: make the quickest correct edit to the attached/selected object. Inspect only what you need. Use concrete ids and absolute seconds. Do not write a long essay. Verify with a read-only action when follow-up work depends on the result.
     """ else """
-    LARGE MODE: analyze the requested scope first (analyze_timeline/inspect_footage/inspect_project). Only local signals and timecoded hints are supplied; if frames are attached you may describe what is visibly present, otherwise never claim visual or speech understanding.
+    LARGE MODE: analyze the requested scope first (analyze_timeline/inspect_footage/inspect_project). Local signals, timecoded hints and vision_model_on_sampled_frames observations are supplied; visual_observations.claim_scope limits what was actually inspected. Describe only visible facts from those observations, otherwise never claim visual or speech understanding.
     Make creative editorial decisions from actual evidence and the user's instruction: choose the strongest moments, remove gaps and pauses, keep visual continuity, vary pacing, and use transitions/effects/animations/text only where they improve the edit. Build an ordered batch; dependencies come first. Respect tracks not named in the request. Do not invent footage, events or copyrighted assets.
     """}
     Attached object in the request is the exact target of "this/it/attached"; use its id and native keys. For video scale keys use set_keyframe_sequence with property "scale" and absolute at_seconds.
