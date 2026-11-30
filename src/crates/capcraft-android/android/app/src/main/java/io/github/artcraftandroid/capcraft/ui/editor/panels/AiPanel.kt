@@ -63,6 +63,7 @@ import io.github.artcraftandroid.capcraft.ui.common.MediaKinds
 import io.github.artcraftandroid.capcraft.ui.common.MediaPick
 import io.github.artcraftandroid.capcraft.ui.editor.EditorViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -178,6 +179,10 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
     }
 
     /** Builds real frame batches; returns empty batches when decoding produces no frames. */
+    fun visualBatchesBlocking(analyzed: JSONObject?): List<AiVisualUnderstanding.ClipFrames> = runBlocking(Dispatchers.IO) {
+        visualBatches(analyzed)
+    }
+
     suspend fun visualBatches(analyzed: JSONObject?): List<AiVisualUnderstanding.ClipFrames> = withContext(Dispatchers.IO) {
         val batches = mutableListOf<AiVisualUnderstanding.ClipFrames>()
         attachments.filter { it.isVideo && it.uri != null }.take(2).forEach { item ->
@@ -240,6 +245,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
 
     fun analyzeRequest() {
         if (busy) return
+        var batches = visualBatchesBlocking(null)
         error = null
         busy = true
         workState = "Preparing"
@@ -305,6 +311,14 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
             error = "The selected provider has no API key. Add it in Settings > AI & Providers."
             return
         }
+        if (batches.isEmpty()) {
+            batches = attachments.filter { it.isVideo && it.uri != null }.take(4).mapNotNull { item ->
+                val images = AiAttachmentAnalysis.visualFrameDataUrls(context, item.uri!!, item.durationMs, 2)
+                if (images.isEmpty()) null else AiVisualUnderstanding.ClipFrames(
+                    "attachment:${item.id}",
+                    AiVisualUnderstanding.frameTimes(item.durationMs * 1_000L, images.size), images, "attached video ${item.name}")
+            }
+        }
         error = null
         proposal = null
         pendingCall = null
@@ -347,7 +361,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
             var visual: JSONObject? = null
             if (wantsVisual) {
                 workState = "Inspecting video frames"
-                val batches = visualBatches(analyzed)
+                if (batches.isEmpty()) batches = visualBatches(analyzed)
                 visual = AiVisualUnderstanding.observe(batches, words, maxClips = 4) { batch ->
                     OpenAiCompatibleProvider.chat(
                         config,
@@ -369,20 +383,8 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                 attachments, urls,
             ).put("timeline", snapshot(full = mode == AiMode.LARGE))
                 .put("visual_observations", visual ?: JSONObject.NULL)
-            val videoImages = attachments.filter { it.isVideo && it.uri != null }.take(2).flatMap { item ->
-                AiAttachmentAnalysis.visualFrameDataUrls(context, item.uri!!, item.durationMs)
-            }
-            val mediaParts = analyzed?.optJSONObject("media")?.optJSONArray("clips")?.let { clips ->
-                (0 until clips.length()).take(4).flatMap { i ->
-                    val clip = clips.optJSONObject(i) ?: return@flatMap emptyList()
-                    val path = clip.optString("media_path")
-                    val durationUs = ((clip.optJSONObject("analysis")?.optDouble("duration_seconds", 0.0) ?: 0.0) * 1_000_000L).toLong()
-                    if (path.isBlank() || durationUs <= 0L) emptyList() else
-                        AiMediaAnalysis.frames(path, 0, durationUs, 3, 160)
-                            .map(io.github.artcraftandroid.capcraft.ai.providers.OpenAiCompatibleProvider::dataUrl)
-                }
-            }.orEmpty()
-            val hasVideoFrames = videoAttachment && (videoImages.isNotEmpty() || mediaParts.isNotEmpty())
+            val visualFrames = batches.flatMap { it.images }
+            val hasVideoFrames = visualFrames.isNotEmpty()
             workState = if (videoAttachment && !hasVideoFrames) "Video frames unavailable to model; sending evidence only" else "Sending results to AI"
             val request = requestJson.put("visual_frames_attached", hasVideoFrames).toString()
             val send: AgentEngine.ChatSender = AgentEngine.ChatSender { messages ->
@@ -393,7 +395,7 @@ fun AiPanel(vm: EditorViewModel, initialAttachedId: String? = null) {
                             message.role, if (index == 0) systemPrompt(mode, modeConfig.autoApply) else message.content,
                             if (index == messages.lastIndex) selectedImages.map { image ->
                                 OpenAiCompatibleProvider.dataUrl(image.imageBytes!!)
-                            } + videoImages + mediaParts else emptyList(),
+                            } + visualFrames else emptyList(),
                         )
                     },
                     if (mode == AiMode.SMALL) modeConfig.smallTemperature else modeConfig.largeTemperature,
