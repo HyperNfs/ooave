@@ -80,7 +80,8 @@ object AiVisualUnderstanding {
     fun summary(batches: List<ClipFrames>, parsed: List<JSONObject>): JSONObject {
         val byClip = JSONArray()
         batches.forEachIndexed { index, batch ->
-            val clipObservations = parsed.getOrNull(index)?.optJSONArray("observations") ?: JSONArray()
+            val result = parsed.getOrNull(index)
+            val clipObservations = result?.optJSONArray("observations") ?: JSONArray()
             val entries = JSONArray()
             (0 until clipObservations.length()).forEach { i ->
                 val item = clipObservations.optJSONObject(i) ?: return@forEach
@@ -94,6 +95,8 @@ object AiVisualUnderstanding {
                 .put("clip_id", batch.clipId)
                 .put("context", batch.context)
                 .put("frame_times_seconds", JSONArray().also { a -> batch.atSeconds.forEach { a.put(it) } })
+                .put("analysis_failed", result?.optBoolean("analysis_failed", false) == true)
+                .put("errors", result?.optJSONArray("errors") ?: JSONArray())
                 .put("observations", entries))
         }
         return JSONObject()
